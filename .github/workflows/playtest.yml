@@ -1,0 +1,123 @@
+name: Winter Playtest
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия кандидата из README'
+        type: string
+        required: true
+      previous:
+        description: 'Номер активной версии из истории, без знака номера'
+        type: string
+        required: true
+      closed:
+        description: 'Проверены закрытый Playtest, резерв №7 и отдельные сохранения Winter'
+        type: boolean
+        default: false
+        required: true
+
+permissions: {}
+concurrency:
+  group: roblox-playtest-479640632-1168568393
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Validate and build
+    if: >-
+      github.repository == 'reikotokoeko-cyber/roblo' &&
+      github.repository_owner == 'reikotokoeko-cyber' &&
+      github.event.repository.fork == false &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_type == 'branch' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.run_attempt == '1'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Read the exact commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Confirm protected main, owner and reviewed versions
+        env:
+          CONFIRM_VERSION: ${{ inputs.version }}
+          CONFIRM_PREVIOUS: ${{ inputs.previous }}
+          CONFIRM_PLAYTEST: ${{ inputs.closed }}
+        run: /usr/bin/python3 -I -B ci/playtest.py check
+      - name: Check and install pinned tools
+        run: /usr/bin/python3 -I -B ci/install.py
+      - name: Rebuild and run the full offline suite
+        run: |
+          export PATH="$RUNNER_TEMP/winter-tools:/usr/bin:/bin"
+          bash resume.sh
+      - name: Exercise publisher against synthetic responses only
+        run: /usr/bin/python3 -I -B ci/test_playtest.py
+      - name: Validate map digest and export the test summary
+        run: /usr/bin/python3 -I -B ci/playtest.py report
+      - name: Store only map, checksums and the non-sensitive report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: winter-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/Geroi_Winter.rbxlx
+            dist/SHA256SUMS
+            dist/verification.json
+          retention-days: 14
+          if-no-files-found: error
+          include-hidden-files: false
+          overwrite: false
+
+  publish:
+    name: Publish Winter to closed Playtest
+    needs: build
+    if: >-
+      needs.build.result == 'success' &&
+      github.repository == 'reikotokoeko-cyber/roblo' &&
+      github.repository_owner == 'reikotokoeko-cyber' &&
+      github.event.repository.fork == false &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_type == 'branch' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.run_attempt == '1' &&
+      github.ref_protected == true &&
+      inputs.version == '0.1.2' && inputs.previous == '7' && inputs.closed == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: roblox-playtest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Read the exact commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Read artifact only from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: winter-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate
+          digest-mismatch: error
+      - name: Reserve once, publish once, verify the Roblox operation
+        env:
+          CONFIRM_VERSION: ${{ inputs.version }}
+          CONFIRM_PREVIOUS: ${{ inputs.previous }}
+          CONFIRM_PLAYTEST: ${{ inputs.closed }}
+          GH_TOKEN: ${{ github.token }}
+          ROBLOX_PUBLISH_KEY: ${{ secrets.ROBLOX_PUBLISH_KEY }}
+        run: /usr/bin/python3 -I -B ci/playtest.py publish

@@ -1,0 +1,95 @@
+{
+  "name": "Geroi",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": true,
+        "StreamingMinRadius": 72,
+        "StreamingTargetRadius": 152,
+        "FallenPartsDestroyHeight": -65
+      },
+      "Camp": {
+        "$path": "generated/Camp.rbxmx"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "CampRequest": {
+        "$className": "RemoteEvent"
+      },
+      "CampUpdate": {
+        "$className": "RemoteEvent"
+      },
+      "Tent": {
+        "$path": "generated/Tent.rbxmx"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Ember": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMode": "LockFirstPerson",
+        "CharacterWalkSpeed": 15,
+        "CharacterUseJumpPower": true,
+        "CharacterJumpPower": 38
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Ember": {
+          "$path": "src/client/Ember.client.luau"
+        }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "GlobalShadows": true,
+        "Brightness": 1.94,
+        "Ambient": [
+          0.353,
+          0.332,
+          0.498
+        ],
+        "OutdoorAmbient": [
+          0.396,
+          0.442,
+          0.623
+        ],
+        "FogStart": 26,
+        "FogEnd": 171,
+        "FogColor": [
+          0.334,
+          0.398,
+          0.589
+        ],
+        "ExposureCompensation": 0.08,
+        "TimeOfDay": "18:32:00"
+      },
+      "LanternGlow": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.255,
+          "Size": 26,
+          "Threshold": 1.24
+        }
+      },
+      "Dusk": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Contrast": 0.074,
+          "Saturation": 0.066
+        }
+      }
+    }
+  }
+}
