@@ -1,4 +1,4 @@
-"""One shot, owner-approved publication of the pinned Winter playtest.
+"""One shot, owner-approved publication of the pinned Solstice playtest.
 
 No URL, scope, secret or payload may be supplied as a command-line argument.
 Keyless code paths (report, check and tests) never call Roblox.
@@ -20,11 +20,13 @@ OWNER = REPO.split("/")[0]
 BRANCH = "refs/heads/main"
 WORKFLOW = REPO + "/.github/workflows/playtest.yml@" + BRANCH
 UNIVERSE, PLACE = 479640632, 1168568393
-VERSION, PREVIOUS = "0.1.2", 7
+VERSION, PREVIOUS = "0.1.3", 7
 PREVIOUS_SHA = "e9093f3e10aadee9a8d408b0384dda7a12a970d9106c4479830cc0de476a8935"
-PIN = "c7dc5252c8943b1eb63ea207fb1bed8f3382f9719f19ceaada226fdd49a0b990"
-SIZE, FILE = 7375913, "Geroi_Winter.rbxlx"
+PIN = "a6a0c9b0253b12d540751e2e32b0ae8ea226f04d59e4f236460dde7bef946b2d"
+SOURCE = "Geroi_Winter.rbxlx"  # Local Rojo path shared with the offline test harness.
+SIZE, FILE = 10798461, "Geroi_Solstice_013.rbxlx"
 ENVIRONMENT = "roblox-playtest"
+# Preserve the same reservation for all releases replacing #7, including the older candidate.
 TASK = f"winter-{PLACE}-from-{PREVIOUS}"
 BASE = "/repos/" + REPO
 HEAD = BASE + "/branches/main"
@@ -36,7 +38,15 @@ TARGET = f"/assets/v1/assets/{PLACE}"
 OP = r"operations/[a-zA-Z0-9_-]{1,240}"
 HISTORY = f"https://create.roblox.com/dashboard/creations/experiences/{UNIVERSE}/places/{PLACE}/version-history"
 AUDIT = {
-    "rebuild": "PASS: clean regeneration of Camp and Tent",
+    "rebuild": "PASS: clean regeneration of Camp, Tent and Buildings",
+    "sources": f"PASS: all 18 scripts match source. SHA256 {PIN}",
+    "map": "PASS: 320 x 288 snow valley, 9 landmarks, 5 bridges",
+    "isolation": "PASS: Moon read-only migration, active lease blocked",
+    "profileVersion": f"PASS: Solstice {VERSION} and profile version v3",
+    "industry": "PASS: 5 native plan previews via Journal",
+    "celebration": "PASS: navigation, three beacons, two sleigh transfers, festival",
+    "residents": "PASS: 6 residents summoned via Book, mixed jobs",
+    "mobile": "PASS: complete mobile controller scenario, simulated services and inputs only",
     "profiles": "PASS: Moon #7 synthetic partial build at 4 stages",
     "rejoin": "PASS: embedded Winter server imported #7 paid frame + carry",
     "engine": "PASS: both embedded entrypoints",
@@ -89,8 +99,8 @@ def gate(env):
     require(env.get("GITHUB_WORKFLOW_SHA") == env["GITHUB_SHA"], "Workflow and commit differ.")
 
 
-def binary(folder):
-    path = folder / FILE
+def binary(folder, filename=FILE):
+    path = folder / filename
     require(path.is_file() and not path.is_symlink() and path.stat().st_size == SIZE,
             "Wrong place file or size.")
     data = path.read_bytes()
@@ -99,18 +109,18 @@ def binary(folder):
 
 
 def report(env, root, out):
-    data = binary(root)
+    data = binary(root, SOURCE)
     lines = (root / "build/verify.log").read_text(encoding="utf8").splitlines()
     for prefix in AUDIT.values():
         require(any(line.startswith(prefix) for line in lines), "Incomplete verification log.")
     require(lines[-1].startswith(AUDIT["complete"]), "Incomplete test run.")
-    require((root / "SHA256SUMS").read_text().strip() == f"{PIN}  {FILE}", "Release pin mismatch.")
+    require((root / "SHA256SUMS").read_text().strip() == f"{PIN}  {SOURCE}", "Release pin mismatch.")
     info = stamp(env)
     out.mkdir(exist_ok=False)
     (out / FILE).write_bytes(data)
     (out / "SHA256SUMS").write_text(f"{PIN}  {FILE}\n", encoding="ascii")
     (out / "verification.json").write_bytes(encode(info) + b"\n")
-    summary(f"Winter {VERSION} · offline tests passed · {SIZE} bytes · SHA-256 {PIN}")
+    summary(f"Solstice {VERSION} · offline tests passed · {SIZE} bytes · SHA-256 {PIN}")
     summary(f"Previous version to retain: #{PREVIOUS} · SHA-256 {PREVIOUS_SHA}. "
             "Check active revision, closed Playtest and the separate save before approving.")
 
@@ -129,7 +139,7 @@ def artifact(env, folder):
 def exchange(method, path, *, gh=None, key=None, body=None, content=None):
     """One verified HTTPS exchange. No ambient proxies, redirects or automatic retries."""
     headers = {"Accept": "application/json", "Cache-Control": "no-store",
-               "User-Agent": "Winter-Playtest/0.1.2"}
+               "User-Agent": f"Solstice-Playtest/{VERSION}"}
     if gh is not None:
         allowed = ((method == "GET" and path in (HEAD, CLAIMS) and body is None) or
                    (method == "POST" and (path == DEPLOYS or
@@ -183,7 +193,7 @@ def scope(meta):
 
 
 def form(data):
-    boundary = "winter" + secrets.token_hex(24)
+    boundary = "solstice" + secrets.token_hex(24)
     head = (f"--{boundary}\r\n" 'Content-Disposition: form-data; name="request"\r\n\r\n').encode("ascii")
     meta = encode({"assetId": PLACE, "assetType": "Place", "published": True})
     part = (f"\r\n--{boundary}\r\n"
@@ -241,7 +251,10 @@ def publish(env, folder):
     gate(env)
     data = artifact(env, folder)
     gh, key = env.get("GH_TOKEN", ""), env.get("ROBLOX_PUBLISH_KEY", "")
-    require(gh and re.fullmatch(r"[!-~]{20,8192}", key), "Missing deployment credentials.")
+    require(gh, "Missing GitHub deployment token. No requests sent.")
+    require(key, "ROBLOX_PUBLISH_KEY missing from the approved job. No requests sent.")
+    require(re.fullmatch(r"[!-~]{20,8192}", key),
+            "ROBLOX_PUBLISH_KEY has invalid format. No requests sent.")
     sha = env["GITHUB_SHA"]
     main_head(sha, gh)
     mapping = exchange("GET", MAP)

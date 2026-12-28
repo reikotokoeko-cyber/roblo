@@ -131,4 +131,22 @@ function Hud.bearing(C, here, lx, lz, x, z)
         else "Левее"
     return caption, math.ceil(remaining), bridge
 end
+-- Draw in local coordinates. Pins are offset slightly from the paths to keep each
+-- tap target 48x48 even in a narrow portrait safe area. Markers show actual positions.
+Hud.AtlasHeight = 275
+Hud.Pins = {
+    { 1, 0.499, 0.538 },
+    { 3, 0.501, 0.317 },
+    { 4, 0.305, 0.59 },
+    { 5, 0.282, 0.354 },
+    { 6, 0.738, 0.338 },
+    { 7, 0.677, 0.733 },
+    { 10, 0.105, 0.559, 1 },
+    { 11, 0.5, 0.116, 2 },
+    { 12, 0.879, 0.722, 3 },
+    { 13, 0.335, 0.883 },
+}
+function Hud.project(c, x, z)
+    return math.clamp(0.5 + x / (c.EdgeX * 2), 0.025, 0.975), math.clamp(0.5 + z / (c.EdgeZ * 2), 0.025, 0.975)
+end
 return Hud

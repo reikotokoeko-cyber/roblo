@@ -2,7 +2,13 @@
 local C = require("../src/shared/Config")
 local A = require("../src/server/Appearance")
 local P = require("../src/shared/Placement")
-local M = require("../src/server/Core").create(C, A, P)
+local M = require("../src/server/Core").create(
+    C,
+    A,
+    P,
+    require("../src/shared/Town"),
+    require("../src/server/Economy")
+)
 local Profiles = require("../src/server/Profiles")
 local owner, clock = 81, 1000
 local p = M.new(owner, 3127)
@@ -113,7 +119,7 @@ assert(not S.open(owner, 27, "v2"))
 old.lock, old.expires = nil, 0
 local handle = assert(S.open(owner, 27, "v2"))
 local copy = handle.data
-assert(copy.schema == 2 and #copy.trees == #C.Trees and copy.trees[6] == 1 and copy.wood == 4)
+assert(copy.schema == 3 and #copy.trees == #C.Trees and copy.trees[6] == 1 and copy.wood == 4)
 assert(copy.residents[1].id == p.residents[1].id and copy.residents[1].look.version == 1)
 assert(copy.harvests == 1 and copy.regrow[6] == 1)
 assert(M.recover(copy, clock, function()
@@ -244,7 +250,7 @@ for i = 0, 7 do
 end
 assert(P.site(C, blank, 52.375, -6.5, 3.6))
 assert(P.site(C, blank, 41.5, 22, 0.5))
-assert(P.site(C, blank, 105.9, 41, 1.5))
+assert(P.site(C, blank, 157.9, 41, 1.5))
 assert(not P.intersects(C, 0, 0, 0.5, 5.4, 5.2, 0.01, 0.01, 0, 0))
 assert(P.intersects(C, 0, 0, 0.5, 3.1, -2.1, 0.1, 0.1, 0, 0))
 print(

@@ -22,3 +22,13 @@
 __pycache__/
 .vscode/
 .DS_Store
+
+/art/
+/deliver/
+/dist/
+/status/
+/docs/DOT_CHECKPOINT.md
+/docs/Geroi_Status.txt
+/candidate/
+/Owner*/
+*_Android*.py

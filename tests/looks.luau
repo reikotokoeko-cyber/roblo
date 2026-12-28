@@ -79,3 +79,26 @@ print(
     population,
     "unique non-colour combinations in 10800 samples"
 )
+
+local count = 0
+for i = 1, 260 do
+    local r = A.make("style" .. i, i * 23, 1, {})
+    local base = r.look
+    local shirt = base.shirt
+    for j = 1, 12 do
+        local before = A.effective(r)
+        for _, part in { "hair", "eyes", "hat" } do
+            assert(A.change(r, part) and A.valid(r))
+            local now = A.effective(r)
+            assert(now[part] ~= before[part])
+            assert(now.dress == base.dress and now.shirt == shirt and r.look == base)
+            before = now
+            count += 1
+        end
+    end
+    assert(not A.change(r, "url"))
+    r.style.eyes = 0
+    assert(not A.valid(r))
+    assert(A.change(r, "original") and A.effective(r) == base and A.valid(r))
+end
+print("PASS: server wardrobe transitions", count, "with role, species, outfit and age preserved")

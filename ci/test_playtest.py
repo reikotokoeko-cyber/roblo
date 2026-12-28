@@ -30,11 +30,11 @@ ENV = {
     "GITHUB_TRIGGERING_ACTOR": "reikotokoeko-cyber", "GITHUB_RUN_ATTEMPT": "1",
     "GITHUB_WORKFLOW_REF": "reikotokoeko-cyber/roblo/.github/workflows/playtest.yml@refs/heads/main",
     "GITHUB_SHA": SHA, "GITHUB_WORKFLOW_SHA": SHA, "GITHUB_RUN_ID": "123",
-    "CONFIRM_VERSION": "0.1.2", "CONFIRM_PREVIOUS": "7", "CONFIRM_PLAYTEST": "true",
+    "CONFIRM_VERSION": "0.1.3", "CONFIRM_PREVIOUS": "7", "CONFIRM_PLAYTEST": "true",
 }
 FAKE = "local-only-placeholder-" + "z" * 20
 GH = "local-test-github"
-FILE = "Geroi_Winter.rbxlx"
+SOURCE, FILE = "Geroi_Winter.rbxlx", "Geroi_Solstice_013.rbxlx"
 
 
 class FakeResponse:
@@ -56,7 +56,7 @@ class Wire:
         self.gets = 0
         self.heads = 0
         self.bad = []
-        self.op = "operations/dry_run-012"
+        self.op = "operations/dry_run-013"
         self.lease = dict(id=21, task="winter-1168568393-from-7", environment="roblox-playtest", sha=SHA)
 
     def connection(self, host, timeout, context):
@@ -211,7 +211,7 @@ class DryRun(unittest.TestCase):
         os.chdir(cls.tmp.name)
         cls.addClassCleanup(os.chdir, ROOT)
         Path("build").mkdir()
-        for rel in (FILE, "SHA256SUMS", "build/verify.log"):
+        for rel in (SOURCE, "SHA256SUMS", "build/verify.log"):
             shutil.copyfile(ROOT / rel, rel)
         wire = Wire()
         assert cli("report", ENV, wire)[0] == 0 and not wire.calls
@@ -256,7 +256,7 @@ class DryRun(unittest.TestCase):
             "GITHUB_REF_PROTECTED": "false", "GITHUB_EVENT_NAME": "pull_request",
             "GITHUB_REPOSITORY": "fork/roblo", "GITHUB_REPOSITORY_OWNER": "fork",
             "GITHUB_WORKFLOW_SHA": "d"*40, "GITHUB_WORKFLOW_REF": "other", "GITHUB_RUN_ATTEMPT": "2",
-            "CONFIRM_PREVIOUS": "6", "CONFIRM_VERSION": "0.1.2\nx", "CONFIRM_PLAYTEST": "false",
+            "CONFIRM_PREVIOUS": "6", "CONFIRM_VERSION": "0.1.3\nx", "CONFIRM_PLAYTEST": "false",
             "ROBLOX_PUBLISH_KEY": "", "GH_TOKEN": "", "GITHUB_RUN_ID": "2",
         }.items():
             with self.subTest(field=name):
@@ -309,13 +309,39 @@ class DryRun(unittest.TestCase):
         self.assertEqual(self.call(wire)[0], 1)
         self.assertEqual(wire.posted, 1)
 
-    def test_07_missing_migration(self):
+    def test_07_credential_errors_and_old_dispatch(self):
+        for changes, expected in (
+            ({"GH_TOKEN": ""}, "Missing GitHub deployment token"),
+            ({"ROBLOX_PUBLISH_KEY": ""}, "ROBLOX_PUBLISH_KEY missing"),
+            ({"ROBLOX_PUBLISH_KEY": FAKE + "\n"}, "invalid format"),
+            ({"CONFIRM_VERSION": "0.1.2"}, "Playtest confirmations required"),
+            ({"CONFIRM_PREVIOUS": "8"}, "Playtest confirmations required"),
+        ):
+            wire = Wire()
+            code, output = self.call(wire, changes)
+            self.assertEqual(code, 1)
+            self.assertIn(expected, output)
+            self.assertFalse(wire.calls)
+
+    def test_08_solstice_identity(self):
+        report = json.loads(Path("candidate/verification.json").read_text())
+        self.assertEqual(report["version"], "0.1.3")
+        self.assertEqual(report["sha256"], "a6a0c9b0253b12d540751e2e32b0ae8ea226f04d59e4f236460dde7bef946b2d")
+        self.assertEqual(report["bytes"], 10798461)
+        self.assertEqual(report["previous"], 7)
+        self.assertEqual(report["universe"], 479640632)
+        self.assertEqual(report["place"], 1168568393)
+        self.assertEqual(Path("candidate", FILE).read_bytes(), Path(SOURCE).read_bytes())
+
+    def test_09_missing_evidence(self):
         record = Path("build/verify.log")
         original = record.read_text()
         try:
-            record.write_text(original.replace(cfg["AUDIT"]["profiles"], "omitted"))
-            self.assertEqual(cli("report", ENV, Wire())[0], 1)
-            self.assertFalse(Path("dist").exists())
+            for label, prefix in cfg["AUDIT"].items():
+                with self.subTest(check=label):
+                    record.write_text(original.replace(prefix, "omitted"))
+                    self.assertEqual(cli("report", ENV, Wire())[0], 1)
+                    self.assertFalse(Path("dist").exists())
         finally:
             record.write_text(original)
 

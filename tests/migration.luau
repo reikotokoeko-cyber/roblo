@@ -2,12 +2,19 @@
 local C = require("../src/shared/Config")
 local A = require("../src/server/Appearance")
 local P = require("../src/shared/Placement")
-local M = require("../src/server/Core").create(C, A, P)
+local M = require("../src/server/Core").create(
+    C,
+    A,
+    P,
+    require("../src/shared/Town"),
+    require("../src/server/Economy")
+)
 local Profiles = require("../src/server/Profiles")
 local fixture = require("./moon7")
-assert(C.Schema == 2 and C.Version == "0.1.2")
+assert(C.Schema == 3 and C.Version == "0.1.3")
 assert(
-    C.SaveName == "Geroi_Camp_Winter_02"
+    C.SaveName == "Geroi_Camp_Solstice_03"
+        and C.WinterName == "Geroi_Camp_Winter_02"
         and C.LegacyName == "Geroi_Camp_Playtest_01"
         and C.SaveName ~= C.LegacyName
 )
@@ -70,7 +77,7 @@ for i = 1, 4 do
         local S, observe = isolated(old)
         local handle = assert(S.open(owner, 923, "first"))
         local p = handle.data
-        assert(p.schema == 2 and p.wood == 4 and p.harvests == 2 and p.tents[1].id == "T6")
+        assert(p.schema == 3 and p.wood == 4 and p.harvests == 2 and p.tents[1].id == "T6")
         assert(equal(p.residents, old.state.residents) and equal(p.tents, old.state.tents))
         assert(not S.open(owner, 998, "overlap"))
         assert(M.recover(p, now, function()

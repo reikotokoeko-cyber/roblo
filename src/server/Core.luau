@@ -1,6 +1,6 @@
 -- Server state machine. No yielding calls, Instance references, or IDs supplied by a client.
 local Core = {}
-function Core.create(C, A, P)
+function Core.create(C, A, P, B, Economy)
     local M = {}
     local function int(n, lo, hi)
         return type(n) == "number" and n % 1 == 0 and n >= lo and n <= hi
@@ -17,7 +17,7 @@ function Core.create(C, A, P)
     end
     M.copy = copy
     function M.new(owner, seed)
-        return {
+        local p = {
             schema = C.Schema,
             owner = owner,
             seed = seed,
@@ -32,6 +32,8 @@ function Core.create(C, A, P)
             harvests = 0,
             regrow = table.create(#C.Trees, 0),
         }
+        Economy.prepare(p)
+        return p
     end
     function M.who(p, id)
         for _, r in p.residents do
@@ -93,7 +95,7 @@ function Core.create(C, A, P)
         then
             return false
         end
-        local gathered, spent = 0, 0
+        local gathered = 0
         local keys, locks, active = {}, {}, {}
         for i, n in p.trees do
             if n ~= 0 and n ~= 1 then
@@ -111,13 +113,14 @@ function Core.create(C, A, P)
                 or type(t.id) ~= "string"
                 or keys[t.id]
                 or not int(t.stage, 0, 3)
+                or not C.Buildings[B.kind(t)]
+                or (t.paused ~= nil and (t.paused ~= true or not C.Recipes[t.kind] or t.stage ~= 3))
                 or P.site(C, partial, t.x, t.z, t.turn)
             then
                 return false
             end
             keys[t.id] = true
             table.insert(partial.tents, t)
-            spent += C.TentCost
             if t.stage < 3 then
                 active[t.id] = true
             end
@@ -129,6 +132,8 @@ function Core.create(C, A, P)
                 or not string.match(q.id :: string, "^Q%d+$")
                 or keys[q.id]
                 or q.stage ~= nil
+                or q.paused ~= nil
+                or not C.Buildings[B.kind(q)]
                 or P.site(C, partial, q.x, q.z, q.turn)
             then
                 return false
@@ -136,7 +141,7 @@ function Core.create(C, A, P)
             keys[q.id] = true
             table.insert(partial.tents, q)
         end
-        if gathered > p.harvests or p.harvests * C.WoodPerDelivery ~= spent + p.wood then
+        if gathered > p.harvests then
             return false
         end
         for i, r in p.residents do
@@ -144,7 +149,7 @@ function Core.create(C, A, P)
                 return false
             end
             keys[r.id] = true
-            if r.role ~= nil and r.role ~= "wood" and r.role ~= "builder" then
+            if r.role ~= nil and r.role ~= "wood" and r.role ~= "builder" and r.role ~= "maker" then
                 return false
             end
             local j = r.job
@@ -174,12 +179,27 @@ function Core.create(C, A, P)
                         return false
                     end
                     active[t.id] = nil
+                elseif j.type == "craft" then
+                    local station = M.site(p, j.tent)
+                    if
+                        not station
+                        or station.stage ~= 3
+                        or station.kind ~= j.recipe
+                        or not C.Recipes[j.recipe]
+                        or j.token >= 0
+                        or locks[j.tent]
+                        or not table.find({ "fetch", "deliver", "make", "basket", "shelve" }, j.step)
+                        or (j.step == "fetch" and j.recipe == "garden")
+                    then
+                        return false
+                    end
+                    locks[j.tent] = true
                 else
                     return false
                 end
             end
         end
-        return next(active) == nil
+        return next(active) == nil and Economy.valid(C, p, B)
     end
     function M.restore(raw, owner)
         if type(raw) ~= "table" then
@@ -201,6 +221,7 @@ function Core.create(C, A, P)
             and data.regrow == nil
         then
             data.schema = C.Schema
+            Economy.prepare(data)
             data.orders = {}
             data.harvests = 0
             data.regrow = table.create(#C.Trees, 0)
@@ -213,6 +234,51 @@ function Core.create(C, A, P)
                     data.regrow[i] = 1 -- arm at first tick, after the camp has loaded
                 end
             end
+        end
+        if data.schema == 2 then
+            if
+                data.world ~= C.World
+                or not checkArray(data.trees, 27)
+                or #data.trees ~= 27
+                or not checkArray(data.regrow, 27)
+                or #data.regrow ~= 27
+                or not checkArray(data.orders, 8)
+                or not checkArray(data.tents, 8)
+                or #data.tents + #data.orders > 8
+                or data.batches ~= nil
+            then
+                return nil
+            end
+            for _, rows in { data.tents, data.orders } do
+                for _, v in rows do
+                    if
+                        type(v) ~= "table"
+                        or v.kind ~= nil
+                        or not P.number(v.x)
+                        or not P.number(v.z)
+                        or not P.number(v.turn)
+                        or v.turn < 0
+                        or v.turn >= 4
+                        or v.turn % 0.5 ~= 0
+                    then
+                        return nil
+                    end
+                    local w, d = P.size(C, v.turn)
+                    if math.abs(v.x) + w > 102 or math.abs(v.z) + d > 90 then
+                        return nil
+                    end
+                end
+            end
+            for i = 28, #C.Trees do
+                data.trees[i] = 0
+                data.regrow[i] = 0
+            end
+            data.schema = C.Schema
+            Economy.prepare(data)
+        end
+        -- Preserve the first, unpublished Solstice saves when an album has never been opened.
+        if data.schema == C.Schema and data.wishes == nil then
+            data.wishes = table.create(#C.Wishes, false)
         end
         local ok, valid = pcall(M.valid, data, owner)
         if ok and valid then
@@ -231,7 +297,9 @@ function Core.create(C, A, P)
                 return false
             end
             table.remove(p.tents, i)
-            p.wood += C.TentCost
+            B.apply(p, C.Buildings[B.kind(t)].cost, 1)
+        elseif j.type == "craft" then
+            B.apply(p, C.Recipes[j.recipe].cost, 1)
         end
         r.job = nil
         return true
@@ -262,43 +330,94 @@ function Core.create(C, A, P)
             r = A.make(id, p.seed, index, p.residents)
             table.insert(p.residents, r)
             msg = "В лагере теперь " .. r.name
+        elseif table.find({ "beacon", "gift", "festival", "sell", "tint", "policy", "ride", "wish" }, op) then
+            if #p.residents == 0 then
+                return false, "Сначала открой Книгу"
+            end
+            local granted, why = Economy.command(C, p, B, ctx, req)
+            if not granted then
+                return false, why
+            end
+            msg = why
+            r = if op == "wish" then p.residents[req.index] else p.residents[1]
+        elseif op == "pause" or op == "move" then
+            local site = M.site(p, req.site)
+            if not site or site.stage ~= 3 then
+                return false, "Постройка недоступна"
+            end
+            if op == "pause" then
+                if not C.Recipes[site.kind] or type(req.pause) ~= "boolean" then
+                    return false, "Не мастерская"
+                end
+                site.paused = if req.pause then true else nil
+                msg = if site.paused
+                    then "После партии — перерыв"
+                    else "Смена возобновлена"
+            else
+                for _, worker in p.residents do
+                    if worker.job and worker.job.tent == site.id then
+                        return false, "Подожди конца партии"
+                    end
+                end
+                local why = P.site(C, p, req.x, req.z, req.turn, ctx.pos, site.id)
+                    or ctx.ground(req.x, req.z, req.turn, site.id)
+                if why then
+                    return false, why
+                end
+                site.x, site.z, site.turn = req.x, req.z, req.turn
+                msg = "Постройка перенесена"
+            end
+            r = p.residents[1]
         elseif not r then
             return false, "Выбери жительницу"
         elseif op == "dress" then
             if r.job or r.role then
                 return false, "Сначала закончи смену"
             end
-            if req.outfit == "arrival" then
+            if req.feature ~= nil then
+                if not A.change(r, req.feature) then
+                    return false, "Неизвестная деталь"
+                end
+            elseif req.outfit == "arrival" then
                 r.outfit = nil
             elseif A.canWear(r.age, req.outfit) then
                 r.outfit = if r.look.dress == req.outfit then nil else req.outfit
             else
                 return false, "Комплект недоступен"
             end
-            msg = r.name .. " сменила наряд"
+            msg = r.name .. "  ·  образ обновлён"
         elseif op == "role" then
             if req.role == "rest" then
                 r.role = nil
                 msg = if r.job
                     then r.name .. " закончит дело и отдохнёт"
                     else r.name .. " отдыхает"
-            elseif req.role == "wood" or req.role == "builder" then
+            elseif req.role == "wood" or req.role == "builder" or req.role == "maker" then
                 r.role = req.role
                 msg = if r.role == "wood"
                     then r.name .. " пополняет склад"
+                    elseif r.role == "maker" then r.name .. " работает в мастерских"
                     else r.name .. " ведёт стройку"
             else
                 return false, "Неизвестная работа"
             end
         elseif op == "plan" then
-            if #p.tents + #p.orders >= C.MaxTents then
-                return false, "Достигнут предел палаток"
+            local kind = if req.kind == nil then "tent" else req.kind
+            local denied = B.permit(C, p, kind, true)
+            if denied then
+                return false, denied
             end
             local why = P.site(C, p, req.x, req.z, req.turn, ctx.pos) or ctx.ground(req.x, req.z, req.turn)
             if why then
                 return false, why
             end
-            local q = { id = "Q" .. req.seq, x = req.x, z = req.z, turn = req.turn }
+            local q = {
+                id = "Q" .. req.seq,
+                kind = if kind == "tent" then nil else kind,
+                x = req.x,
+                z = req.z,
+                turn = req.turn,
+            }
             table.insert(p.orders, q)
             if not r.role then
                 r.role = "builder"
@@ -331,8 +450,9 @@ function Core.create(C, A, P)
                 return false, "Задача изменилась"
             end
             r.role = nil -- immediate cancellation is also a stop, not an automatic restart
-            msg = building and "Древесина возвращена на склад"
-                or "Рубка отменена"
+            msg = if building
+                then "Материалы вернулись на склад"
+                else "Работа остановлена без потерь"
         elseif r.job ~= nil then
             return false, "Сначала отмени текущий приказ"
         elseif op == "log" then
@@ -350,8 +470,9 @@ function Core.create(C, A, P)
             r.job = { type = "log", token = req.seq, tree = tree, step = "walk" }
             msg = r.name .. " идёт за деревом"
         elseif op == "build" then
-            if #p.tents + #p.orders >= C.MaxTents then
-                return false, "Достигнут предел палаток"
+            local denied = B.permit(C, p, "tent", false)
+            if denied then
+                return false, denied
             end
             if p.wood < C.TentCost then
                 return false, "Нужна древесина со склада"
@@ -373,63 +494,128 @@ function Core.create(C, A, P)
         p.revision += 1
         return true, msg, r
     end
-    -- No network sequence is consumed by the scheduler. Non-yielding assignment
-    -- and reservation are one transition. Retries get a fresh, negative token.
+    -- Jobs lock a resource or workshop and debit the input in a single non-yielding transition.
+    -- The queue is dependency aware. A temporarily inaccessible plan cannot block all other work.
     function M.dispatch(p, ctx)
-        local workers = {}
-        local incoming = 0
+        local workers, locked = {}, {}
+        local incoming: { [string]: number } = { wood = 0, plank = 0, berry = 0, pie = 0 }
+        local function reserve(j)
+            if j.type == "log" then
+                incoming.wood += C.WoodPerDelivery
+                locked[j.tree] = true
+            elseif j.type == "craft" then
+                local output = C.Recipes[j.recipe]
+                incoming[output.output] += output.amount
+                locked[j.tent] = true
+            end
+        end
         for _, r in p.residents do
-            if r.job and r.job.type == "log" then
-                incoming += C.WoodPerDelivery
+            if r.job then
+                reserve(r.job)
             end
         end
         local function start(r, j)
             p.revision += 1
             j.token = -p.revision
             r.job = j
+            reserve(j)
             table.insert(workers, r)
         end
-        -- Try builders first, then foresters. Only skip plans on temporary
-        -- cooldown or with blocked terrain. Another plan can proceed in the meantime.
-        if p.wood >= C.TentCost and #p.orders > 0 then
-            for _, role in { "builder", "wood" } do
-                for _, r in p.residents do
-                    if #p.orders == 0 or p.wood < C.TentCost then
-                        break
-                    end
-                    if r.role == role and not r.job then
-                        for i, q in p.orders do
-                            if (not ctx.ready or ctx.ready(q.id)) and not ctx.ground(q.x, q.z, q.turn) then
-                                table.remove(p.orders, i)
-                                q.stage = 0
-                                table.insert(p.tents, q)
-                                p.wood -= C.TentCost
-                                start(r, { type = "build", tent = q.id, step = "supply" })
-                                break
-                            end
-                        end
-                    end
+        local function ready(id)
+            return not ctx.ready or ctx.ready(id)
+        end
+        local function plan(r)
+            for i, q in p.orders do
+                local b = C.Buildings[B.kind(q)]
+                if
+                    B.has(p, b.requires)
+                    and not B.short(p, b.cost)
+                    and ready(q.id)
+                    and not ctx.ground(q.x, q.z, q.turn)
+                then
+                    table.remove(p.orders, i)
+                    q.stage = 0
+                    table.insert(p.tents, q)
+                    B.apply(p, b.cost, -1)
+                    start(r, { type = "build", tent = q.id, step = "supply" })
+                    return
                 end
             end
         end
-        local need = #p.orders * C.TentCost
-        for _, r in p.residents do
-            if not r.role or r.job then
-                continue
+        for _, role in { "builder", "wood", "maker" } do
+            for _, r in p.residents do
+                if #p.orders == 0 then
+                    break
+                end
+                if r.role == role and not r.job then
+                    plan(r)
+                end
             end
-            local target = if r.role == "wood" then math.max(need, C.StockTarget) else need
-            if p.wood + incoming >= target then
-                continue
+        end
+        local need: { [string]: number } = { wood = 0, plank = 0, berry = 0, pie = 0 }
+        for _, q in p.orders do
+            B.apply(need, C.Buildings[B.kind(q)].cost, 1)
+        end
+        local reserveScale = if p.policy == "fair" then 2 elseif p.policy == "stock" then 1 else 0
+        -- Expand the recipe graph backwards. Include goods already travelling to the store.
+        -- Re-evaluate only once per tick. Inputs for jobs started below are immediately reserved.
+        for _, name in C.RecipesOrder do
+            if B.has(p, name) then
+                local recipe = C.Recipes[name]
+                local output = recipe.output
+                need[output] = math.max(need[output], recipe.target * reserveScale)
+                local missing = need[output] - p[output] - incoming[output]
+                if missing > 0 then
+                    B.apply(need, recipe.cost, math.ceil(missing / recipe.amount))
+                end
+            end
+        end
+        local function manufacture(r)
+            for _, name in C.RecipesOrder do
+                local recipe = C.Recipes[name]
+                local output = recipe.output
+                if p[output] + incoming[output] >= need[output] or B.short(p, recipe.cost) then
+                    continue
+                end
+                local station, best = nil, math.huge
+                local pos = if ctx.position then ctx.position(r) else C.Depot
+                for _, t in p.tents do
+                    if
+                        t.stage == 3
+                        and t.kind == name
+                        and not t.paused
+                        and not locked[t.id]
+                        and ready(t.id)
+                    then
+                        local distance = P.dist(t.x, t.z, pos)
+                        if distance < best then
+                            station, best = t, distance
+                        end
+                    end
+                end
+                if station then
+                    B.apply(p, recipe.cost, -1)
+                    need.wood = math.max(0, need.wood - (recipe.cost.wood or 0))
+                    start(r, {
+                        type = "craft",
+                        recipe = name,
+                        tent = station.id,
+                        step = if name == "garden" then "deliver" else "fetch",
+                    })
+                    return true
+                end
+            end
+            return false
+        end
+        local function timber(r)
+            local target = if r.role == "wood" then math.max(need.wood, C.StockTarget) else need.wood
+            if p.wood + incoming.wood >= target then
+                return false
             end
             local src = if ctx.position then ctx.position(r) else C.Depot
             local best, score = nil, math.huge
             for i, t in C.Trees do
-                if
-                    p.trees[i] == 0
-                    and not M.taken(p, i)
-                    and (not ctx.ready or ctx.ready(i))
-                    and ctx.treeAvailable(i)
-                then
+                if p.trees[i] == 0 and not locked[i] and ready(i) and ctx.treeAvailable(i) then
                     local dist = P.dist(t[1], t[2], src)
                     if dist < score then
                         best, score = i, dist
@@ -438,7 +624,21 @@ function Core.create(C, A, P)
             end
             if best then
                 start(r, { type = "log", tree = best, step = "walk" })
-                incoming += C.WoodPerDelivery
+                return true
+            end
+            return false
+        end
+        for _, role in { "maker", "builder", "wood" } do
+            for _, r in p.residents do
+                if r.job or role ~= r.role then
+                    continue
+                end
+                if role == "wood" and need.wood > p.wood + incoming.wood and timber(r) then
+                    continue
+                end
+                if not manufacture(r) then
+                    timber(r)
+                end
             end
         end
         return workers
@@ -476,6 +676,8 @@ function Core.create(C, A, P)
                 retry.stage = nil
                 table.insert(p.orders, 1, retry)
                 msg = "Путь закрыт. План возвращён в очередь."
+            elseif j.type == "craft" then
+                msg = "Путь в мастерскую закрыт. Сырьё возвращено."
             elseif j.token < 0 then
                 msg = "Ищу другой путь за древесиной"
             else
@@ -501,6 +703,20 @@ function Core.create(C, A, P)
             else
                 return false, "Неверный этап"
             end
+        elseif j.type == "craft" then
+            local recipe = C.Recipes[j.recipe]
+            if step == "shelve" then
+                p[recipe.output] += recipe.amount
+                p.batches[j.recipe] += 1
+                r.job = nil
+                msg = "На складе  ·  " .. C.Units[recipe.output] .. "  +" .. recipe.amount
+            else
+                local nextStep = ({ fetch = "deliver", deliver = "make", make = "basket", basket = "shelve" })[step]
+                if not nextStep then
+                    return false, "Неверный этап"
+                end
+                j.step = nextStep
+            end
         else
             local t = M.site(p, j.tent)
             if not t then
@@ -517,7 +733,7 @@ function Core.create(C, A, P)
             elseif step == "frame" then
                 t.stage = 3
                 r.job = nil
-                msg = "Палатка готова"
+                msg = C.Buildings[B.kind(t)].label .. "  ·  готово"
             else
                 return false, "Неверный этап"
             end

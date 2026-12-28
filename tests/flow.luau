@@ -1,7 +1,13 @@
 local C = require("../src/shared/Config")
 local A = require("../src/server/Appearance")
 local P = require("../src/shared/Placement")
-local M = require("../src/server/Core").create(C, A, P)
+local M = require("../src/server/Core").create(
+    C,
+    A,
+    P,
+    require("../src/shared/Town"),
+    require("../src/server/Economy")
+)
 local Profiles = require("../src/server/Profiles")
 local now = 1000
 local function clock()

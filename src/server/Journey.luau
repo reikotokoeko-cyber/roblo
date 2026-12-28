@@ -121,14 +121,63 @@ function J.walk(scene, a, target, active, C, pathService, world, wait)
         return false
     end
     local points = { a.pos }
+    local direct = (a.pos - target).Magnitude
+    local allowance = if deck(C, origin, a.pos, target) then 52 else 94
     for _, v in C.Crossings do
-        table.insert(points, scene:point(v[1], v[2]))
+        local turn = scene:point(v[1], v[2])
+        -- Discard landmarks in distant districts on a short journey. For the
+        -- creek allow a detour up to either of the two surrounding crossings.
+        if (turn - a.pos).Magnitude + (turn - target).Magnitude <= direct + allowance then
+            table.insert(points, turn)
+        end
     end
+    -- Cache the short final approach from each waypoint. Searching only from the
+    -- start can spend the whole budget on the north side of the crowded square.
+    -- Include destination checks in the cap and yield before every 60th cast.
     local previous = { [1] = 0 }
     local queue = { 1 }
     local scores = { [1] = 0 }
     local travelled = { [1] = 0 }
+    local lastLeg = {}
     local queries = 0
+    local function test(x, y)
+        if queries >= 500 then
+            return false
+        end
+        queries += 1
+        if queries % 60 == 0 then
+            wait(0.02)
+        end
+        return active() and clear(x, y)
+    end
+    local function complete(index)
+        local reverse = {}
+        while index > 1 do
+            table.insert(reverse, points[index])
+            index = previous[index]
+        end
+        for j = #reverse, 1, -1 do
+            if not segment(reverse[j]) then
+                return false
+            end
+        end
+        return segment(target)
+    end
+    local edges = {}
+    for k = 2, #points do
+        if not active() then
+            return false
+        end
+        lastLeg[k] = test(points[k], target)
+        table.insert(edges, { index = k, distance = (points[k] - target).Magnitude })
+    end
+    table.sort(edges, function(x, y)
+        if lastLeg[x.index] ~= lastLeg[y.index] then
+            return lastLeg[x.index]
+        end
+        return x.distance < y.distance
+    end)
+    local finish, cost = nil, math.huge
     while #queue > 0 and queries < 500 do
         local best = 1
         for i = 2, #queue do
@@ -141,38 +190,38 @@ function J.walk(scene, a, target, active, C, pathService, world, wait)
         if not active() then
             return false
         end
-        if index ~= 1 and clear(item, target) then
-            local reverse = {}
-            while index > 1 do
-                table.insert(reverse, points[index])
-                index = previous[index]
-            end
-            for j = #reverse, 1, -1 do
-                if not segment(reverse[j]) then
-                    return false
-                end
-            end
-            return segment(target)
+        if finish and scores[index] >= cost then
+            return complete(finish)
         end
-        for k = 2, #points do
-            if not previous[k] then
-                queries += 1
-                if queries % 60 == 0 then
-                    wait(0.02)
-                    if not active() then
-                        return false
-                    end
-                end
-                if clear(item, points[k]) then
-                    previous[k] = index
-                    travelled[k] = travelled[index] + (points[k] - item).Magnitude
-                    scores[k] = travelled[k] + (points[k] - target).Magnitude * 1.18
-                    table.insert(queue, k)
-                end
+        for _, edge in edges do
+            local k = edge.index
+            if previous[k] then
+                continue
             end
+            if finish and not lastLeg[k] and cost <= travelled[index] + (target - item).Magnitude * 1.2 then
+                break
+            end
+            local length = (points[k] - item).Magnitude
+            if finish and travelled[index] + length + edge.distance >= cost then
+                continue
+            end
+            if not test(item, points[k]) then
+                continue
+            end
+            previous[k] = index
+            if lastLeg[k] then
+                finish, cost = k, travelled[index] + length + edge.distance
+            else
+                travelled[k] = travelled[index] + length
+                scores[k] = travelled[k] + edge.distance * 1.18
+                table.insert(queue, k)
+            end
+        end
+        if finish and cost <= (target - start).Magnitude * 1.2 then
+            return complete(finish)
         end
     end
-    return false
+    return if finish then complete(finish) else false
 end
 function J.perform(scene, a, job, t, active, C, pathService, world, wait)
     local step = job.step
@@ -217,11 +266,18 @@ function J.perform(scene, a, job, t, active, C, pathService, world, wait)
             return false
         end
         return scene:tree(job.tree)
-    elseif step == "carry" or step == "supply" or step == "deposit" then
+    elseif
+        step == "fetch"
+        or step == "basket"
+        or step == "shelve"
+        or step == "carry"
+        or step == "supply"
+        or step == "deposit"
+    then
         if not approach(depot, { { 0, 2 }, { 3, 1 }, { -2, 2 } }) then
             return false
         end
-        return step == "carry" or duration(0.66)
+        return step == "basket" or step == "carry" or duration(0.66)
     elseif t then
         local point = scene:point(t.x, t.z)
         local theta = math.rad(t.turn * 90)
@@ -229,7 +285,10 @@ function J.perform(scene, a, job, t, active, C, pathService, world, wait)
         if not approach(point, { { x, z }, { -x, -z }, { -z * 1.2, x * 1.2 }, { z * 1.2, -x * 1.2 } }) then
             return false
         end
-        return step == "bring" or duration(C.BuildTime)
+        if step == "make" then
+            return duration(C.Recipes[job.recipe].time)
+        end
+        return step == "deliver" or step == "bring" or duration(C.BuildTime)
     end
     return false
 end

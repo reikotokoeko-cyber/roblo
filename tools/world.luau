@@ -133,6 +133,9 @@ local function make(m, n, s, cf, k, mat, collide, shape, cl)
         or n == "FlowerSpray"
         or n == "Bud"
         or n == "Needle"
+        or (n == "FirCrown" and cf.Y > 8)
+        or n == "Roots"
+        or n == "Bower"
         or n == "SnowBough"
         or n == "Notch"
         or n == "Crown"
@@ -339,13 +342,13 @@ local width, depth = C.EdgeX, C.EdgeZ
 box(ground, "Meadow", (31 - width) / 2, -1, 0, width + 31, 2, depth * 2, "meadow", "Snow", true)
 box(ground, "Meadow", (37 + width) / 2, -1, 0, width - 37, 2, depth * 2, "meadow", "Snow", true)
 box(ground, "Creek", 34, -0.44, 0, 6, 0.63, depth * 2, "water", "Ice", true)
-for i = 1, 36 do
+for i = 1, 56 do
     box(
         ground,
         "Ripple",
         34 + sin(i * 12) * 1.6,
         -0.108,
-        i * 5 - 92,
+        i * 5 - 142,
         1.7,
         0.034,
         0.092,
@@ -355,7 +358,7 @@ for i = 1, 36 do
         rot(0, i * 16, 0)
     )
 end
-for _, z in { -46, 54 } do
+for _, z in { -109, -46, 54, 111 } do
     box(ground, "Bridge", 34, 0.17, z, 11, 0.34, 6, "wood", "WoodPlanks", true)
     for _, u in { -1, 1 } do
         box(ground, "Rail", 34, 1.9, z + u * 2.86, 11, 0.25, 0.25, "beam", "Wood", true)
@@ -539,27 +542,27 @@ local function tower(x, z, y, w, h)
         peak(m, "BellArch", f * CF(0, 1.5, 0), w * 0.092, 1.09, 0.09, "gold", "Neon")
     end
 end
-tower(-13, -119, 37, 9, 18)
-tower(1, -121, 46, 9, 22)
-tower(7, -120, 21, 4.7, 10)
-tower(-32, -113, 18, 5, 9)
+tower(-13, -169, 37, 9, 18)
+tower(1, -171, 46, 9, 22)
+tower(7, -170, 21, 4.7, 10)
+tower(-32, -163, 18, 5, 9)
 for i = 1, 8 do
     local x = -42 + i * 10
-    box(rim, "Wall", x, 7, -110, 10.5, 13 + sin(i * 5) * 4, 5, "cliff", "Rock")
+    box(rim, "Wall", x, 7, -160, 10.5, 13 + sin(i * 5) * 4, 5, "cliff", "Rock")
 end
 for j = 0, 3 do
     local x = -13 + j * 8
-    box(rim, "Pier", x, 7.65, -101, 1.66, 15.3, 2, "slate", "Slate")
-    box(rim, "Capital", x, 12.15, -101, 2.81, 0.56, 2.59, "stone", "Slate")
-    peak(rim, "Spire", CF(x, 15.3, -101), 2.05, 3, 2, "blue", "Slate")
+    box(rim, "Pier", x, 7.65, -151, 1.66, 15.3, 2, "slate", "Slate")
+    box(rim, "Capital", x, 12.15, -151, 2.81, 0.56, 2.59, "stone", "Slate")
+    peak(rim, "Spire", CF(x, 15.3, -151), 2.05, 3, 2, "blue", "Slate")
     if j < 3 then
         for _, sign in { -1, 1 } do
             tri(
                 rim,
                 "Vault",
-                V(x + 4, 15.24, -101),
-                V(x + 4 + sign * 3.52, 15.24, -101),
-                V(x + 4 + sign * 3.52, 9.2, -101),
+                V(x + 4, 15.24, -151),
+                V(x + 4 + sign * 3.52, 15.24, -151),
+                V(x + 4 + sign * 3.52, 9.2, -151),
                 1.5,
                 "slate",
                 "Slate"
@@ -569,16 +572,16 @@ for j = 0, 3 do
                 "VaultRim",
                 x + 4,
                 14.92,
-                -100.1,
+                -150.1,
                 x + 4 + sign * 3.56,
                 8.73,
-                -100.1,
+                -150.1,
                 0.31,
                 "stone",
                 "Slate"
             )
         end
-        box(rim, "Arcade", x + 4, 15.43, -101, 8, 0.71, 2.1, "blue", "Slate")
+        box(rim, "Arcade", x + 4, 15.43, -151, 8, 0.71, 2.1, "blue", "Slate")
     end
 end
 local function fir(m, x, z, s, collidable)
@@ -617,6 +620,22 @@ local function fir(m, x, z, s, collidable)
                 )
             end
         else
+            if compact then
+                for _, angle in { 0, 90 } do
+                    peak(m, "FirCrown", cf * rot(0, angle, 0), w * 0.868, h, w * 0.523, k, "Grass")
+                    peak(
+                        m,
+                        "SnowBough",
+                        cf * rot(0, angle, 0) * CF(0, h * 0.26, 0),
+                        w * 0.673,
+                        h * 0.788,
+                        w * 0.531,
+                        if level == 0 then "shadowsnow" else "snow",
+                        "Snow"
+                    )
+                end
+                continue
+            end
             roofPoint(
                 m,
                 "FirCrown",
@@ -812,7 +831,7 @@ for i, t in C.Trees do
             kite(m, "Bellflower", CF(tx, low, z + 0.52), 0.405, 0.68, 0.185, "blossom", "Neon")
         end
     end
-    post(m, "Roots", x, 0.28, z, 0.56, 1.96, "bark", "Wood", true)
+    post(m, "Roots", x, 0.28, z, 0.56, 1.96, "bark", "Wood", false).CanQuery = false
 end
 
 for i = 1, 5 do
@@ -1209,11 +1228,36 @@ local rose = front * CF(0, 10.46, 0.25)
 disc(shop, "Rosette", rose, 0, 0, 0, 4.32, 0.46, "beam", "Wood")
 disc(shop, "Inlay", rose, 0, 0, 0.24, 3.97, 0.12, "gold", "Metal")
 disc(shop, "Rosette", rose, 0, 0, 0.34, 3.79, 0.14, "iron", "Metal")
-for i = 1, 8 do
-    local a = i * pi * 0.25
-    local petal = rose * rot(0, 0, i * 45)
-    disc(shop, "Petal", petal, 0, 1.33, 0.43, 0.878, 0.116, i % 2 == 0 and "warm" or "blossom", "Neon")
-    tile(shop, "Ray", petal, 0, 0.86, 0.454, 0.427, 0.66, 0.13, i % 2 == 0 and "warm" or "blossom", "Neon")
+for i = 1, #C.Wishes do
+    local petal = rose * rot(0, 0, (i - 1) * 360 / #C.Wishes)
+    disc(
+        shop,
+        "Pane" .. i,
+        petal,
+        0,
+        1.33,
+        0.43,
+        0.961,
+        0.116,
+        if i % 2 == 0 then "warm" else "blossom",
+        "Neon"
+    )
+    tile(
+        shop,
+        "Ray" .. i,
+        petal,
+        0,
+        0.86,
+        0.454,
+        0.427,
+        0.7,
+        0.13,
+        if i % 2 == 0 then "warm" else "blossom",
+        "Neon"
+    )
+    local gem = tile(shop, "Garnet" .. i, petal, 0, 1.37, 0.536, 0.352, 0.352, 0.12, "paper", "Neon", 45)
+    gem.Transparency = 1
+    gem.CanQuery = false
 end
 disc(shop, "Boss", rose, 0, 0, 0.549, 1.98, 0.14, "brass", "Metal")
 disc(shop, "Centre", rose, 0, 0, 0.641, 1.78, 0.087, "wine")
@@ -1437,7 +1481,7 @@ for i = 1, 18 do
     )
 end
 
-require("./winter")({
+local kit = {
     R = R,
     C = C,
     camp = camp,
@@ -1470,7 +1514,10 @@ require("./winter")({
     lancet = lancet,
     rafter = rafter,
     color = color,
-})
+}
+require("./winter")(kit)
+local buildings = require("./buildings")(kit)
+FS.writeFile("generated/Buildings.rbxmx", R.serializeModel({ buildings }, true))
 -- The same template drives the ghost and all three building phases.
 local planks = group("Base", tents)
 local frame = group("Frame", tents)
