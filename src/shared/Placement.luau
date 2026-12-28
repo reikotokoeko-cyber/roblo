@@ -42,7 +42,7 @@ function P.intersects(c, x, z, turn, xx, zz, w, d, otherTurn, gap)
         and math.abs(dx * bx - dz * bz) < w + c.HalfWidth * dot + c.HalfDepth * cross + gap
         and math.abs(dx * bz + dz * bx) < d + c.HalfWidth * cross + c.HalfDepth * dot + gap
 end
-function P.site(c, profile, x, z, turn, origin)
+function P.site(c, profile, x, z, turn, origin, relocating)
     if not P.number(x) or not P.number(z) or not P.number(turn) or turn % 0.5 ~= 0 or turn < 0 or turn >= 4 then
         return "Проверь место и угол"
     end
@@ -67,6 +67,11 @@ function P.site(c, profile, x, z, turn, origin)
         for _, pad in c.Rest do
             if hit(pad[1], pad[2], 0.74, 0.74) then
                 return "Место у костра"
+            end
+        end
+        for _, pad in c.Gathering do
+            if hit(pad[1], pad[2], 0.9, 0.9) then
+                return "Дорожка у ёлки"
             end
         end
         for _, pad in c.Meeting do
@@ -96,8 +101,11 @@ function P.site(c, profile, x, z, turn, origin)
         end
     end
     for _, a in profile.tents do
+        if relocating and a.id == relocating then
+            continue
+        end
         if P.intersects(c, x, z, turn, a.x, a.z, c.HalfWidth, c.HalfDepth, a.turn, 1.25) then
-            return "Другая палатка"
+            return "Здесь уже есть постройка"
         end
     end
     return nil

@@ -11,6 +11,9 @@ import json, math, sys, hashlib, xml.etree.ElementTree as ET
 args = sys.argv[sys.argv.index('--') + 1:]
 src = Path(args[0])
 out = Path(args[1])
+after_play = '--built' in args
+if after_play: args.remove('--built')
+snapshot=Path("build/Evening.rbxmx")
 quality = args[2] if len(args) > 2 else 'final'
 out.mkdir(parents=True, exist_ok=True)
 tour=quality in ('tour','tourtest')
@@ -185,7 +188,7 @@ def construct(xml,collection,shift):
         stats['visible']+=1
         stats[kind]+=1
     return dict(stats)
-scene_stats=construct(workspace,scene.collection,(0,0,0))
+scene_stats=construct(ET.parse(snapshot).getroot().find("Item") if after_play else workspace,scene.collection,(0,0,0))
 # Optional placement preview. Use the same Base, Frame and Canvas transforms as Scene.renderTent.
 tent=next(x for x in rep.findall('Item') if props(x)['Name'].text=='Tent')
 tent_collection=bpy.data.collections.new('Tent plot 1')
@@ -199,6 +202,28 @@ cam.clip_end=350
 cam.clip_start=.1
 # Vertical field of view. Only views 01 and 05 use the unmodified client spawn and start direction.
 angles={
+ '33-window':((-14.24,5.14,4.22),(-17,9.17,-8.18),61,(1350,1480)),
+ '34-wish':((-17.3,5.21,2.38),(-17.03,10.2,-8.1),48,(1210,1320)),
+ '35-quay':((4.53,5.21,49.28),(-3.91,5.23,23.68),48,(1610,1020)),
+ '36-east':((19.45,5.2,33.71),(-2.61,4.52,22.08),55,(1510,1030)),
+ '37-feast':((-2.81,5.15,-21.11),(1.67,10.82,-39.55),79,(1460,1220)),
+ '38-gables':((-13.21,5.2,49.18),(-13.7,5.43,28.74),49,(1680,1110)),
+ '39-walk':((-21.49,5.2,50.44),(-22.6,6.04,29.8),55,(1650,1110)),
+ '40-square':((0.07,5.2,-61.25),(-0.18,9,-28),66,(1360,1150)),
+ '41-meadow':((-22.51,5.22,-5.39),(-0.12,5.17,1.12),63,(1490,1120)),
+ '20-mill':((-105,5.19,33),(-121,11.73,3),60,(1350,1620)),
+ '21-orbit':((-11.19,5.2,-89.17),(0,14.45,-121),65,(1280,1630)),
+ '22-gate':((113.1,5.19,80.57),(119,10.2,55),63,(1420,1490)),
+ '23-post':((-44,5.2,95),(-53,7.5,118),58,(1460,1180)),
+ '24-town':((-3.83,5.16,45.12),(-9.55,5.38,23.85),52,(1540,1180)),
+ '25-homes':((-17.63,5.2,42.1),(-14.48,4.9,25.33),55,(1620,1080)),
+ '27-sweets':((-3.63,5.2,37.45),(-9,4.13,26),51,(1250,1440)),
+ '28-hall':((-16.1,5.2,47.7),(-22,6.13,31),57,(1260,1575)),
+ '29-glass':((12.34,5.2,36.5),(7,4.21,25),53,(1350,1350)),
+ '30-town':((6.23,5.14,49.79),(-7.3,4.4,25.75),46,(1670,970)),
+ '31-holiday':((1.13,5.18,-20.12),(2,11.84,-40),74,(1180,1530)),
+ '32-millshop':((-29.8,5.18,36.17),(-33,3.86,24.5),53,(1380,1260)),
+ '26-arcade':((4.85,5.2,-69.05),(0,15.19,-120),51,(1170,1560)),
  '01-spawn':((0,5.2,14),(-3,4.22,-1),70,(1600,900)),
  '02-book':((1.87,5.15,10.81),(0,3.11,5),55,(1200,1440)),
  '03-workshop':((-4.34,5.12,7.03),(-16.03,8.95,-12),71,(1440,1200)),
@@ -223,13 +248,14 @@ if tour:
     angles={
         name: (eye,(eye[0],eye[1],eye[2]-1),180,(1280,640) if quality=="tourtest" else (3072,1536))
         for name,eye in (("Camp",(0,5.2,14)),("Star",(1.1,5.16,-19.6)),
-            ("Market",(-70.7,5.1,38.56)),("Bridge",(41,5.18,10)),("Chapel",(55,5.1,-26.8)))
+            ("Town",(5.18,5.2,42.61)),("Clock",(-10.3,5.2,-90.12)),("Rise",(-108.6,5.2,33.72)),("Market",(-70.7,5.1,38.56)),("Bridge",(41,5.18,10)),("Chapel",(55,5.1,-26.8)))
     }
     cam.type="PANO"
     cam.panorama_type="EQUIRECTANGULAR"
 chosen=args[3:] or list(angles)
 report={'kind':'Geometry only, offline Blender Cycles. No Studio, Android, players, NPC, HUD or particles. Approximate light, fog, materials and bloom.',
         'file':src.name,'sha256':sha(src),'blender':bpy.app.version_string,'scene':scene_stats,'tent':tent_stats,'views':{}}
+if after_play: report['snapshot']=dict(hash=sha(snapshot),source='Embedded scripts, synthetic controller test. No real player activity or avatars.')
 print('GEOMETRY',scene_stats,tent_stats,flush=True)
 for name in chosen:
     origin,target,fov,(w,h)=angles[name]

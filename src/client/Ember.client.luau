@@ -5,6 +5,7 @@ local UIS = game:GetService("UserInputService")
 local Run = game:GetService("RunService")
 local player = Players.LocalPlayer
 local stats = game:GetService("Stats")
+local guiService = game:GetService("GuiService")
 local elapsedLoad = os.clock()
 local initialView = true
 local readyAt, frames, window, fps = nil, 0, 0, 0
@@ -19,6 +20,10 @@ end)
 local shared = RS:WaitForChild("Shared")
 local C = require(shared:WaitForChild("Config"))
 local T = require(shared:WaitForChild("Text"))
+local B = require(shared:WaitForChild("Town"))
+local Journal = require(shared:WaitForChild("Journal"))
+local templates = RS:WaitForChild("Buildings")
+local design, relocate = "tent", nil
 local H = require(shared:WaitForChild("Hud"))
 local P = require(shared:WaitForChild("Placement"))
 local Check = require(shared:WaitForChild("Footprint"))
@@ -87,6 +92,10 @@ local function button(parent, n, caption, bg, fg)
     round(b, 12)
     return b
 end
+local function fit(o, lo, hi)
+    o.TextScaled = true
+    create("UITextSizeConstraint", o, "Scale", { MinTextSize = lo, MaxTextSize = hi })
+end
 local function center(o, x, y)
     o.AnchorPoint = Vector2.new(0.5, 0)
     o.Position = UDim2.new(0.5, x, 0, y)
@@ -109,11 +118,14 @@ round(hud, 15)
 edge(hud, plum)
 center(hud, 0, 5)
 local title = text(hud, "Title", "Из пепла в город", 17, gold)
-title.Position = UD(13, 3)
-title.Size = UDim2.new(1, -113, 0, 23)
+title.Position = UD(34, 3)
+title.Size = UDim2.new(1, -135, 0, 23)
+title.TextWrapped = false
+fit(title, 12, 17)
 local taskText = text(hud, "Next", "Загрузка поляны…", 14, paper)
 taskText.Position = UD(13, 24)
 taskText.Size = UDim2.new(1, -110, 0, 39)
+fit(taskText, 12, 14)
 local stock = button(hud, "Roster", "Лагерь", dark, paper)
 stock.Position = UDim2.new(1, -92, 0, 7)
 stock.Size = UD(85, 52)
@@ -139,6 +151,23 @@ centerDot.Size = UD(5, 5)
 round(centerDot, 5)
 edge(centerDot, ink)
 local action = button(root, "Primary", "Загрузка…", berry)
+local journal = button(hud, "Journal", "", ink)
+journal.BackgroundTransparency = 1
+journal.Position = UD(1, 1)
+journal.Size = UDim2.new(1, -100, 0, 62)
+journal.AutoButtonColor = false
+for i = 0, 2 do
+    local stripe = panel(journal, "Line", gold)
+    stripe.Position = UD(12, 8 + i * 4)
+    stripe.Size = UD(13, 2)
+end
+local meter = panel(hud, "Progress", plum)
+meter.Size = UDim2.new(1, -121, 0, 3)
+meter.Position = UD(14, 60)
+round(meter, 2)
+local fill = panel(meter, "Fill", gold)
+fill.Size = UDim2.fromScale(0, 1)
+round(fill, 2)
 edge(action, gold)
 action.Visible = false
 local tray = panel(root, "Toolbox", ink)
@@ -182,6 +211,11 @@ close.TextSize = 25
 local sheetDesc = text(sheet, "Meta", "", 14, muted)
 sheetDesc.Position = UD(16, 47)
 sheetDesc.Size = UDim2.new(1, -32, 0, 48)
+fit(sheetTitle, 14, 20)
+fit(sheetDesc, 12, 14)
+fit(alert, 12, 15)
+fit(compass, 12, 14)
+fit(hints, 12, 15)
 local list = create("ScrollingFrame", sheet, "Choices", {
     Position = UD(12, 98),
     Size = UDim2.new(1, -24, 1, -106),
@@ -288,6 +322,8 @@ local function guide()
                 .. "  ×"
         end
     end
+    journal.Visible = not active
+    meter.Visible = not active
     compass.Visible = not not active
     title.Visible, taskText.Visible = not active, not active
 end
@@ -301,36 +337,136 @@ local function navigate(name, x, z)
     guide()
 end
 local menuRows, menuKey = nil, nil
+local atlas, atlasKey
+local function placeMarker(o, x, y)
+    o.AnchorPoint = Vector2.new(0.5, 0.5)
+    o.Position = UDim2.fromScale(x, y)
+end
+local function moveDot()
+    if atlas and atlas.Parent then
+        local here = pos()
+        placeMarker(atlas.You, H.project(C, here[1], here[2]))
+    end
+end
+local function drawAtlas()
+    if mode ~= "routes" then
+        return
+    end
+    local signature = tostring(#d.tents) .. ":" .. B.count(d.lights) .. ":" .. tostring(d.fete)
+    for _, t in d.tents do
+        signature ..= "/" .. t.id .. ":" .. t.x .. ":" .. t.z .. ":" .. t.stage
+    end
+    if atlas and atlas.Parent and atlasKey == signature then
+        moveDot()
+        return
+    end
+    if atlas then
+        atlas:Destroy()
+    end
+    atlasKey = signature
+    atlas = panel(list, "Atlas", RGB(40, 35, 61))
+    atlas.Size = UDim2.new(1, -5, 0, H.AtlasHeight - 6)
+    round(atlas, 13)
+    local function stamp(n, x, y, w, h, color, radius)
+        local dot = panel(atlas, n, color)
+        dot.Size = UD(w, h)
+        placeMarker(dot, x, y)
+        round(dot, radius or 2)
+        return dot
+    end
+    local riverX = H.project(C, 34, 0)
+    local water = stamp("River", riverX, 0.5, 8, H.AtlasHeight - 16, RGB(69, 98, 134), 4)
+    water.BackgroundTransparency = 0.09
+    for i, z in C.BridgeZ do
+        local x, y = H.project(C, 34, z)
+        stamp("Bridge" .. i, x, y, 19, 4, RGB(255, 195, 125))
+    end
+    for i, treeInfo in C.Trees do
+        if d.trees[i] == 0 then
+            local x, y = H.project(C, treeInfo[1], treeInfo[2])
+            local pine = stamp("Fir", x, y, 5, 5, RGB(96, 133, 132), 1)
+            pine.Rotation = 45
+        end
+    end
+    for _, t in d.tents do
+        local x, y = H.project(C, t.x, t.z)
+        stamp("House", x, y, 6, 6, if t.stage == 3 then paper else muted, 1)
+    end
+    for number, pin in H.Pins do
+        local li = pin[1]
+        local name, x, z = table.unpack(C.Landmarks[li])
+        local lit = (pin[4] and d.lights[pin[4]]) or (li == 1 and B.count(d.lights) > 0) or (li == 3 and d.fete)
+        local target = button(atlas, "Pin" .. li, "", ink)
+        placeMarker(target, pin[2], pin[3])
+        target.Size = UD(48, 48)
+        target.BackgroundTransparency = 1
+        local core = panel(target, "Tile", if lit then gold else plum)
+        core.Size = UD(30, 30)
+        placeMarker(core, 0.5, 0.5)
+        round(core, 11)
+        edge(core, if lit then paper else muted)
+        local label = text(core, "Index", tostring(number), 16, if lit then ink else paper)
+        label.Size = UDim2.fromScale(1, 1)
+        label.TextXAlignment = Enum.TextXAlignment.Center
+        target.Activated:Connect(function()
+            if mode == "routes" and atlas and target.Parent == atlas then
+                navigate(name, x, z)
+            end
+        end)
+    end
+    local you = stamp("You", 0.5, 0.5, 11, 11, mint, 6)
+    you.ZIndex = 4
+    edge(you, ink)
+    moveDot()
+end
+local buttons = {}
 local function showMenu(heading, desc, items)
     local key = mode .. "/" .. tostring(selected)
-    local scroll = if sheet.Visible and menuKey == key then list.CanvasPosition else Vector2.zero
+    local stay = sheet.Visible and menuKey == key
+    local scroll = if stay then list.CanvasPosition else Vector2.zero
+    if not stay then
+        list:ClearAllChildren()
+        table.clear(buttons)
+        atlas, atlasKey = nil, nil
+    end
     menuKey, menuRows = key, items
     sheetTitle.Text = heading
     sheetDesc.Text = desc
-    list:ClearAllChildren()
-    nRows = #items
+    local offset = if mode == "routes" then H.AtlasHeight else 0
+    nRows = #items + offset / 55
     resize()
+    drawAtlas()
+    for i = #buttons, #items + 1, -1 do
+        buttons[i]:Destroy()
+        buttons[i] = nil
+    end
     for i, item in items do
         local clickable = item[2] ~= nil
-        local b = button(
-            list,
-            "Row" .. i,
-            item[1],
-            if not clickable then ink elseif item[3] then berry else dark,
-            if not clickable then muted else paper
-        )
-        b.Size = UDim2.new(1, -5, 0, 49)
-        b.Position = UD(0, (i - 1) * 55)
-        b.TextSize = 15
-        b.AutoButtonColor = clickable
-        if clickable then
-            b.Activated:Connect(function()
-                local current = menuRows[i]
-                if menuKey == key and current and current[2] then
-                    current[2]()
-                end
-            end)
+        local b = buttons[i]
+        if b and (b.Text ~= item[1] or b.AutoButtonColor ~= clickable) then
+            -- Never run the replacement command underneath a finger on a changed row.
+            b:Destroy()
+            b = nil
         end
+        if not b then
+            b = button(list, "Row" .. i, item[1], dark, paper)
+            buttons[i] = b
+            b.Size = UDim2.new(1, -5, 0, 49)
+            b.Position = UD(0, offset + (i - 1) * 55)
+            b.TextSize = 15
+            b.AutoButtonColor = clickable
+            fit(b, 13, 15)
+            if clickable then
+                b.Activated:Connect(function()
+                    local current = menuRows[i]
+                    if sheet.Visible and menuKey == key and buttons[i] == b and current and current[2] then
+                        current[2]()
+                    end
+                end)
+            end
+        end
+        b.BackgroundColor3 = if not clickable then ink elseif item[3] then berry else dark
+        b.TextColor3 = if not clickable then muted else paper
     end
     list.CanvasPosition = scroll
     sheet.Visible = true
@@ -348,8 +484,9 @@ local function lookStatus(r)
     })[view] or "примерка…"
 end
 local function makeGhost()
-    ghost = tent:Clone()
+    ghost = if design == "tent" then tent:Clone() else templates[C.Buildings[design].model]:Clone()
     ghost.Name = "LocalTentPreview"
+    ghost:SetAttribute("Design", design)
     for _, o in ghost:GetDescendants() do
         if o:IsA("BasePart") then
             o.CanCollide = false
@@ -384,15 +521,15 @@ local function showSite()
     end
     local x, z = site[1], site[2]
     local cf = CFrame.new(d.origin + V(x, 0, z)) * CFrame.Angles(0, math.rad(90 * angle), 0)
-    local current = P.site(C, d, x, z, angle, pos())
-    if not current and camp then
-        current = Check(workspace, camp, d.origin, C, P, x, z, angle)
+    local current = P.site(C, d, x, z, angle, pos(), relocate)
+    if not current and camp and camp:FindFirstChild("Glade") then
+        current = Check(workspace, camp, d.origin, C, P, x, z, angle, relocate)
     end
-    if not camp then
+    if not camp or not camp:FindFirstChild("Glade") then
         current = "Поляна загружается"
     end
-    if #d.orders + #d.tents >= C.MaxTents then
-        current = "Все палатки уже запланированы"
+    if not relocate then
+        current = current or B.permit(C, d, design, true)
     end
     local key = x .. "/" .. z .. "/" .. angle .. "/" .. tostring(current) .. "/" .. tostring(followAim)
     if ghost:GetAttribute("Placement") == key then
@@ -419,7 +556,9 @@ local function showSite()
             .. "  ·  "
             .. (angle * 90)
             .. "°"
-    tools[4].Text = if reason then "Занято" else "В план"
+            .. "  ·  "
+            .. C.Buildings[design].label
+    tools[4].Text = if reason then "Занято" elseif relocate then "Сюда" else "В план"
     tools[4].BackgroundColor3 = color
 end
 -- A continuous ground position. The optional centre cursor works with the
@@ -444,7 +583,7 @@ choosePlot = function(toggle)
         followAim = false
         site = cursor()
         -- Keep the first ghost in reach even when looking at the book or standing on a path.
-        if P.site(C, d, site[1], site[2], angle, pos()) then
+        if P.site(C, d, site[1], site[2], angle, pos(), relocate) then
             local here = pos()
             local camera = workspace.CurrentCamera
             local v = if camera then camera.CFrame.LookVector else V(0, 0, -1)
@@ -452,7 +591,7 @@ choosePlot = function(toggle)
             for _, delta in { 0, 35, -35, 65, -65, 95, -95, 130, -130, 180 } do
                 local a = yaw + math.rad(delta)
                 local x, z = here[1] + 12.5 * math.sin(a), here[2] - 12.5 * math.cos(a)
-                if not P.site(C, d, x, z, angle, here) then
+                if not P.site(C, d, x, z, angle, here, relocate) then
                     site = { x, z }
                     break
                 end
@@ -535,7 +674,13 @@ local function diagnostics()
     if ok then
         memory = math.floor(amount + 0.5) .. " МБ"
     end
-    local metrics = string.format("%d FPS  ·  %s  ·  данные %.1f с", fps, memory, readyAt or 0)
+    local metrics = string.format(
+        "%d FPS  ·  %s  ·  свет %d  ·  %.1f с",
+        fps,
+        memory,
+        (decor and decor.activeLights) or 0,
+        readyAt or 0
+    )
     table.insert(lines, 1, {
         "Скрыть интерфейс для фото",
         function()
@@ -550,16 +695,19 @@ local function diagnostics()
         end,
     })
     table.insert(lines, 2, {
-        if lightMode
-            then "Включить снег и мерцание"
+        if guiService.ReducedMotionEnabled
+            then "Эффекты упрощены в Roblox"
+            elseif lightMode then "Включить снег и мерцание"
             else "Убрать снег и мерцание",
-        function()
-            lightMode = not lightMode
-            open("qa")
-        end,
+        if guiService.ReducedMotionEnabled
+            then nil
+            else function()
+                lightMode = not lightMode
+                open("qa")
+            end,
     })
     showMenu(
-        "Winter  ·  " .. C.Version .. "  ·  v" .. C.Schema,
+        "Solstice  ·  " .. C.Version .. "  ·  v" .. C.Schema,
         metrics .. "\nДля возврата коснись экрана.",
         lines
     )
@@ -571,11 +719,9 @@ local function orders()
     end
     for i, q in d.orders do
         table.insert(rows, {
-            "№"
-                .. i
-                .. "  ·  Показать место  ·  "
-                .. math.ceil(P.dist(q.x, q.z, pos()))
-                .. " шагов",
+            "№" .. i .. "  ·  " .. C.Buildings[B.kind(q)].label .. "  ·  " .. math.ceil(
+                P.dist(q.x, q.z, pos())
+            ) .. " шагов",
             function()
                 navigate("План №" .. i, q.x, q.z)
             end,
@@ -611,11 +757,15 @@ local function orders()
 end
 local function routes()
     local rows = {}
-    for _, pt in C.Landmarks do
+    local indices = {}
+    for i, pin in H.Pins do
+        indices[pin[1]] = i
+    end
+    for li, pt in C.Landmarks do
         local name, x, z = pt[1], pt[2], pt[3]
         local distance = math.ceil(P.dist(x, z, pos()))
         table.insert(rows, {
-            name .. "  ·  " .. distance .. " шагов",
+            name .. "  ·  " .. distance .. " ш." .. (if indices[li] then "    №" .. indices[li] else ""),
             function()
                 navigate(name, x, z)
             end,
@@ -623,7 +773,7 @@ local function routes()
     end
     for _, t in d.tents do
         if t.stage == 3 then
-            local name = "Палатка " .. t.id
+            local name = C.Buildings[B.kind(t)].label .. " " .. t.id
             table.insert(rows, {
                 name .. "  ·  " .. math.ceil(P.dist(t.x, t.z, pos())) .. " шагов",
                 function()
@@ -639,8 +789,8 @@ local function routes()
         end,
     })
     showMenu(
-        "Куда пойти?",
-        "Метка подскажет направление и мост.\nКоснись её, чтобы убрать.",
+        "Карта долины",
+        "Мятная точка — ты. Золото — огни.\nНажми номер или выбери место в списке.",
         rows
     )
 end
@@ -682,6 +832,27 @@ local function roster()
             open("routes")
         end,
     })
+    table.insert(rows, {
+        "Журнал деревни",
+        function()
+            open("journal")
+        end,
+        true,
+    })
+    if #d.residents > 0 then
+        table.insert(rows, {
+            "Постройки",
+            function()
+                open("build")
+            end,
+        })
+        table.insert(rows, {
+            "Склад и мастерские",
+            function()
+                open("stock")
+            end,
+        })
+    end
     local save = if d.mode == "local"
         then "Память этого сервера Studio"
         elseif d.paused then "Запись заблокирована"
@@ -692,7 +863,7 @@ local function roster()
         save
             .. "\nДерево "
             .. d.wood
-            .. "   ·   Палатки "
+            .. "   ·   Здания "
             .. #d.tents
             .. "   ·   Планы "
             .. #d.orders,
@@ -719,6 +890,24 @@ local function closet(r)
                 end,
             })
         end
+    end
+    local function detail(part, label)
+        table.insert(rows, {
+            label,
+            function()
+                submit({ op = "dress", id = r.id, feature = part })
+            end,
+            true,
+        })
+    end
+    detail("hair", "Другая причёска")
+    detail("eyes", "Другой взгляд")
+    detail(
+        "hat",
+        if r.kind == "Demon" then "Другие рога" else "Другой головной убор"
+    )
+    if r.style then
+        detail("original", "Вернуть причёску и лицо")
     end
     showMenu(
         "Гардероб  ·  " .. r.name,
@@ -756,7 +945,10 @@ local function card(r)
     end
     if r.job then
         local token = r.job.token
-        local target = if r.job.type == "build" then "стройку" else "рубку №" .. r.job.tree
+        local target = if r.job.type == "build"
+            then "стройку"
+            elseif r.job.type == "craft" then "партию"
+            else "рубку №" .. r.job.tree
         table.insert(rows, {
             "Прервать " .. target .. " и работу",
             function()
@@ -790,6 +982,22 @@ local function card(r)
         table.insert(rows, { "Гардероб откроется после смены" })
     end
     table.insert(rows, {
+        "Постройки  ·  все чертежи",
+        function()
+            open("build", r.id)
+        end,
+        true,
+    })
+    if r.role ~= "maker" then
+        table.insert(rows, { "Мастерские  ·  выпускать товары", role("maker") })
+    end
+    table.insert(rows, {
+        "Просьба  ·  " .. C.Wishes[r.index].title,
+        function()
+            open("wish", r.id)
+        end,
+    })
+    table.insert(rows, {
         "Все жительницы",
         function()
             open("list")
@@ -801,13 +1009,40 @@ local function card(r)
         rows
     )
 end
+local function plot(kind, moveId, worker)
+    local actor = H.find(d, worker)
+    if not actor then
+        for _, r in d.residents do
+            if r.role == "builder" or (not r.job and not r.role) then
+                actor = r
+                break
+            end
+        end
+    end
+    actor = actor or d.residents[1]
+    if not actor then
+        open("book")
+        return
+    end
+    open("place", actor.id, kind, moveId)
+end
+local function focus()
+    nextMode, action.Text, nextId = Journal.focus(C, B, H, P, d, pos())
+end
 draw = function()
     if not d then
         return
     end
-    title.Text, taskText.Text = T.goal(d, C)
+    title.Text, taskText.Text = T.goal(d, C, B)
+    local achievements = B.count(d.lights) + (if d.fete then 1 else 0)
+    for _, kind in C.BuildList do
+        if B.has(d, kind) then
+            achievements += 1
+        end
+    end
+    fill.Size = UDim2.fromScale(achievements / 9, 1)
     guide()
-    stock.Text = "Лагерь " .. #d.residents .. "\nДерево " .. d.wood
+    stock.Text = "Лагерь  " .. #d.residents .. "\nБрёвна  " .. d.wood
     local r = H.find(d, selected)
     if mode == "book" then
         local dist = P.dist(C.Book[1], C.Book[2], pos())
@@ -864,11 +1099,17 @@ draw = function()
     elseif mode == "place" then
         showSite()
     elseif mode == "free" then
-        nextMode, action.Text, nextId = H.focus(C, P, d, pos())
+        focus()
+    elseif mode ~= "tree" and mode ~= "photo" then
+        local heading, copy, listRows =
+            Journal.pages(C, B, d, mode, selected, pos(), open, submit, navigate, plot)
+        if heading then
+            showMenu(heading, copy, listRows)
+        end
     end
     action.Visible = mode == "free" and not d.paused
 end
-open = function(newMode, id)
+open = function(newMode, id, kind, moveId)
     if not d then
         return
     end
@@ -886,6 +1127,7 @@ open = function(newMode, id)
     mark.Adornee = nil
     mark.FillTransparency = 0.83
     mark.OutlineTransparency = 0
+    design, relocate = kind or "tent", moveId
     mode, selected = newMode, id
     sheet.Visible = false
     dim.Visible = false
@@ -940,7 +1182,15 @@ local function go()
             return
         end
         followAim = false
-        submit({ op = "plan", id = selected, x = site[1], z = site[2], turn = angle })
+        submit({
+            op = if relocate then "move" else "plan",
+            kind = design,
+            site = relocate,
+            id = selected,
+            x = site[1],
+            z = site[2],
+            turn = angle,
+        })
     elseif mode == "free" then
         open(nextMode, nextId)
     end
@@ -963,6 +1213,11 @@ local function cycle()
         choosePlot(true)
     end
 end
+journal.Activated:Connect(function()
+    if mode == "free" then
+        open("journal")
+    end
+end)
 stock.Activated:Connect(function()
     open("list")
 end)
@@ -992,6 +1247,9 @@ readTarget = function(v)
     local ray = camera:ViewportPointToRay(v.X, v.Y)
     local opts = RaycastParams.new()
     opts.FilterType = Enum.RaycastFilterType.Include
+    if mode == "place" and not camp:FindFirstChild("Glade") then
+        return false
+    end
     opts.FilterDescendantsInstances = if mode == "place" then { camp.Glade } else { camp }
     local hit = workspace:Raycast(ray.Origin, ray.Direction * 90, opts)
     if not hit then
@@ -1012,7 +1270,36 @@ readTarget = function(v)
             selectTree(wood)
             return true
         end
-        if mode == "free" and node == camp.Book then
+        if mode == "free" and #d.residents > 0 then
+            local building = node:GetAttribute("Building")
+            if building then
+                open("site", building)
+                return true
+            end
+            local location = node:GetAttribute("Location")
+            if location then
+                open("beacons", location)
+                return true
+            end
+            local present = node:GetAttribute("Present")
+            if present then
+                open("letters", present)
+                return true
+            end
+            if node.Name == "BellsMarket" then
+                open("fair")
+                return true
+            end
+            if node.Name == "StarSquare" then
+                open("beacons", 0)
+                return true
+            end
+            if node.Name == "PostHouse" then
+                open("letters")
+                return true
+            end
+        end
+        if mode == "free" and node == camp:FindFirstChild("Book") then
             open("book")
             return true
         end
@@ -1020,8 +1307,8 @@ readTarget = function(v)
             open("card", who)
             return true
         end
-        if mode == "free" and node == camp.Store then
-            open("list")
+        if mode == "free" and node == camp:FindFirstChild("Store") then
+            open(if #d.residents > 0 and B.has(d, "tent") then "wishes" else "list")
             return true
         end
         node = node.Parent
@@ -1085,6 +1372,17 @@ update.OnClientEvent:Connect(function(packet)
     if packet.result then
         if packet.result.op == "first" or packet.result.op == "drop" then
             open(if #d.orders > 0 then "queue" else "list")
+        elseif packet.result.op == "policy" or packet.result.op == "pause" then
+            open("stock")
+        elseif packet.result.op == "beacon" or packet.result.op == "festival" then
+            open("beacons")
+        elseif packet.result.op == "wish" then
+            open("wish", packet.result.id)
+        elseif packet.result.op == "sell" then
+            open("fair")
+        elseif packet.result.op == "ride" then
+            destination = nil
+            open("free")
         elseif packet.result.op == "summon" then
             open("card", packet.result.id)
         else
@@ -1161,7 +1459,13 @@ Run.PreSimulation:Connect(function(dt)
             decor = Festival.attach(camp)
         end
         if decor and camera then
-            Festival.step(decor, camera.CFrame.Position, os.clock(), lightMode, fps)
+            Festival.step(
+                decor,
+                camera.CFrame.Position,
+                os.clock(),
+                lightMode or guiService.ReducedMotionEnabled,
+                fps
+            )
         end
     end
     if mode == "place" and followAim and not pending then
@@ -1191,7 +1495,7 @@ Run.PreSimulation:Connect(function(dt)
         snow.CFrame = CFrame.new(pos.X + v.X * 10, d.origin.Y + 20, pos.Z + v.Z * 10)
         local flakes = snow:FindFirstChild("Flakes")
         if flakes then
-            flakes.Enabled = not lightMode
+            flakes.Enabled = not lightMode and not guiService.ReducedMotionEnabled
             flakes.Rate = if fps > 0 and fps < 26 then 21 else 52
         end
     end
@@ -1205,8 +1509,10 @@ Run.PreSimulation:Connect(function(dt)
             view = now
             draw()
         end
+    elseif mode == "routes" then
+        moveDot()
     elseif mode == "free" then
-        nextMode, action.Text, nextId = H.focus(C, P, d, pos())
+        focus()
         guide()
         if #d.residents == 0 and camp:FindFirstChild("Book") then
             mark.Adornee = camp.Book

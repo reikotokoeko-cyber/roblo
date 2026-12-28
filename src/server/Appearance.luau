@@ -186,18 +186,61 @@ function A.canWear(age: number, code: any): boolean
 end
 -- An intentional garment change is a separate field. The original look is
 -- kept byte-for-byte, including the historical Moon item IDs.
+-- Style changes use the same finite catalog as the original roll; no IDs from the client.
+-- Keep the birth look immutable, so restoring it is lossless even for a Moon resident.
+local function facial(r: any): { number }
+    return if r.kind == "Vampire" then ruby else night
+end
 function A.effective(r: any): any
-    if not r.outfit then
+    if not r.outfit and not r.style then
         return r.look
     end
-    assert(A.canWear(r.age, r.outfit))
     local a = table.clone(r.look)
-    local cloth = (A.clothes :: { [string]: { number } })[r.outfit]
-    a.dress = r.outfit
-    a.shirt, a.pants, a.skirt = cloth[1], cloth[2], cloth[3]
-    local options = trim(r.outfit)
-    a.collar = options[pick(r.id, r.seed, "hem-" .. r.outfit, #options)]
+    if r.outfit then
+        assert(A.canWear(r.age, r.outfit))
+        local cloth = (A.clothes :: { [string]: { number } })[r.outfit]
+        a.dress = r.outfit
+        a.shirt, a.pants, a.skirt = cloth[1], cloth[2], cloth[3]
+        local options = trim(r.outfit)
+        a.collar = options[pick(r.id, r.seed, "hem-" .. r.outfit, #options)]
+    end
+    if r.style then
+        a.hair = r.style.hair
+        a.eyes = r.style.eyes
+        a.hat = r.style.hat
+    end
     return a
+end
+local function nextValue(values: { number }, current: number): number
+    local i = table.find(values, current) or 0
+    return values[1 + i % #values]
+end
+function A.change(r: any, feature: any): boolean
+    if feature == "original" then
+        r.style = nil
+        return true
+    end
+    local old = A.effective(r)
+    local style = { hair = old.hair, eyes = old.eyes, hat = old.hat }
+    local eyes = facial(r)
+    if feature == "hair" then
+        style.hair = nextValue(hair, old.hair)
+    elseif feature == "eyes" then
+        style.eyes = nextValue(eyes, old.eyes)
+    elseif feature == "hat" then
+        style.hat = nextValue(headwear(r.kind, old.hair), old.hat)
+    else
+        return false
+    end
+    local allowed = headwear(r.kind, style.hair)
+    if not table.find(allowed, style.hat) then
+        style.hat = allowed[pick(r.id, r.seed, "headwear-" .. tostring(style.hair), #allowed)]
+    end
+    if not table.find(eyes, style.eyes) then
+        style.eyes = eyes[1]
+    end
+    r.style = style
+    return true
 end
 function A.valid(r: any): boolean
     if
@@ -226,6 +269,22 @@ function A.valid(r: any): boolean
         or type(a.skin) ~= "table"
     then
         return false
+    end
+    if r.style ~= nil then
+        local style = r.style
+        if
+            type(style) ~= "table"
+            or not table.find(hair, style.hair)
+            or not table.find(facial(r), style.eyes)
+            or not table.find(headwear(r.kind, style.hair), style.hat)
+        then
+            return false
+        end
+        for k in style do
+            if k ~= "hair" and k ~= "eyes" and k ~= "hat" then
+                return false
+            end
+        end
     end
     if r.outfit ~= nil and not A.canWear(r.age, r.outfit) then
         return false

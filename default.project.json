@@ -7,7 +7,7 @@
       "$properties": {
         "StreamingEnabled": true,
         "StreamingMinRadius": 72,
-        "StreamingTargetRadius": 152,
+        "StreamingTargetRadius": 113,
         "FallenPartsDestroyHeight": -65
       },
       "Camp": {
@@ -27,6 +27,9 @@
       },
       "Tent": {
         "$path": "generated/Tent.rbxmx"
+      },
+      "Buildings": {
+        "$path": "generated/Buildings.rbxmx"
       }
     },
     "ServerScriptService": {
@@ -54,7 +57,7 @@
       "$className": "Lighting",
       "$properties": {
         "GlobalShadows": true,
-        "Brightness": 1.94,
+        "Brightness": 1.86,
         "Ambient": [
           0.353,
           0.332,
@@ -65,15 +68,15 @@
           0.442,
           0.623
         ],
-        "FogStart": 26,
-        "FogEnd": 171,
+        "FogStart": 29,
+        "FogEnd": 184,
         "FogColor": [
-          0.334,
-          0.398,
-          0.589
+          0.368,
+          0.409,
+          0.592
         ],
         "ExposureCompensation": 0.08,
-        "TimeOfDay": "18:32:00"
+        "TimeOfDay": "18:21:00"
       },
       "LanternGlow": {
         "$className": "BloomEffect",

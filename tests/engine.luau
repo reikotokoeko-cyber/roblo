@@ -103,6 +103,7 @@ local uis = { TouchEnabled = true, InputBegan = signal(), TouchTapInWorld = sign
 local uid = 0
 local shutdown
 local services = {
+    GuiService = { ReducedMotionEnabled = false },
     Stats = {
         GetTotalMemoryUsageMb = function()
             return 123
@@ -146,7 +147,14 @@ services.DataStoreService = {
                 end,
             }
         end
-        assert(name == "Geroi_Camp_Winter_02")
+        if name == "Geroi_Camp_Winter_02" then
+            return {
+                GetAsync = function()
+                    return nil
+                end,
+            }
+        end
+        assert(name == "Geroi_Camp_Solstice_03")
         return {
             GetAsync = function(_, k)
                 return mockData[k]
@@ -230,8 +238,16 @@ event("RemoteEvent", "OnClientEvent")
 method("Instance", "WaitForChild", function(o, n)
     return assert(o:FindFirstChild(n), o.Name .. "." .. n)
 end)
-method("Instance", "GetPropertyChangedSignal", function()
-    return signal()
+local changeSignals = setmetatable({}, { __mode = "k" })
+method("Instance", "GetPropertyChangedSignal", function(o, key)
+    if not changeSignals[o] then
+        changeSignals[o] = {}
+    end
+    local group = changeSignals[o]
+    if not group[key] then
+        group[key] = signal()
+    end
+    return group[key]
 end)
 method("Model", "PivotTo", function(o, cf)
     local delta = cf * o.PrimaryPart.CFrame:Inverse()
@@ -273,7 +289,7 @@ method("RemoteEvent", "FireClient", function(o, user, v)
         local function stages(d)
             local out = ""
             for _, t in d.tents do
-                out ..= t.id .. "/" .. t.stage .. ";"
+                out ..= t.id .. "/" .. t.stage .. "/" .. t.x .. "/" .. t.z .. ";"
             end
             return out
         end
@@ -555,7 +571,19 @@ local worldEnv = {
         end,
     },
 }
-for _, n in { "CFrame", "Vector3", "Vector2", "Color3", "UDim", "UDim2" } do
+for _, n in
+    {
+        "CFrame",
+        "Vector3",
+        "Vector2",
+        "Color3",
+        "UDim",
+        "UDim2",
+        "ColorSequence",
+        "NumberSequence",
+        "NumberSequenceKeypoint",
+    }
+do
     worldEnv[n] = R[n]
 end
 local loaded = {}
@@ -630,6 +658,9 @@ local function waitUntil(seconds, test)
         if test() then
             return
         end
+    end
+    for _, actor in camp.Residents:GetChildren() do
+        print("WAIT", actor.Name, actor:GetAttribute("Action"), actor.Marker.CFrame.Position)
     end
     error(
         "timed out: "
@@ -721,13 +752,33 @@ for i, pt in C.Rest do
     end
 end
 print("PASS: six resting spaces reachable from meeting points and depot, separated from all spawn pads")
+for i, pt in C.Gathering do
+    a.pos = V(C.Rest[i][1], 0, C.Rest[i][2])
+    local goal = V(pt[1], 0, pt[2])
+    assert(not overlaps(camp, goal + V(0, 2.45, 0), V(1.4, 3.75, 1.4)), "dance blocked " .. i)
+    assert(J.walk(fake, a, goal, active, C, services.PathfindingService, world, waitFake), "dance route " .. i)
+    assert(
+        J.walk(
+            fake,
+            a,
+            V(C.Rest[i][1], 0, C.Rest[i][2]),
+            active,
+            C,
+            services.PathfindingService,
+            world,
+            waitFake
+        ),
+        "return route " .. i
+    )
+end
+print("PASS: six independent square-to-hearth round trips")
 local probe = { RespectCanCollide = true, FilterDescendantsInstances = { camp.Glade } }
 for _, z in C.BridgeZ do
     local hit = world:Raycast(V(34, 8, z), V(0, -11, 0), probe)
     assert(hit and hit.Instance.Name == "Bridge" and hit.Position.Y > 0.3 and hit.Position.Y < 0.46)
     assert(footprint(world, camp, V(0, 0, 0), C, P, 34, z, 0) == "Нужна сухая земля")
 end
-for _, xy in { { 34, -2 }, { -121, 0 }, { 103, 95 } } do
+for _, xy in { { 34, -2 }, { -166, 0 }, { 157, 143 } } do
     assert(footprint(world, camp, V(0, 0, 0), C, P, xy[1], xy[2], 0) == "Нужна сухая земля")
 end
 print(
@@ -770,16 +821,21 @@ for i, pt in C.Trees do
         across += 2
     end
 end
-local total = (bridges[10] or 0) + (bridges[-46] or 0) + (bridges[54] or 0)
+local total = 0
+for _, z in C.BridgeZ do
+    total += (bridges[z] or 0)
+end
 print("TRIPS", total, across, bridges[-46], bridges[10], bridges[54])
 assert(total >= across, "a cross-river walk failed")
 for _, z in C.BridgeZ do
     for _, s in { -1, 1 } do
+        local traversals = bridges[z] or 0
         a.pos = V(34 - s * 9, 0, z)
         assert(J.walk(fake, a, V(34 + s * 9, 0, z), active, C, services.PathfindingService, world, waitFake))
+        assert((bridges[z] or 0) > traversals, "did not cross expected bridge " .. z)
     end
 end
-print("PASS: cross-bank journeys use actual bridge corridors, 3 decks traversed both directions")
+print("PASS: cross-bank journeys use actual bridge corridors, five decks traversed both directions")
 local plots = 0
 for _, point in { { -93.35, -30.125 }, { 52.375, -6.5 }, { -38.75, 51.625 }, { 6.8125, -76.125 } } do
     for i = 0, 7 do
@@ -847,11 +903,547 @@ assert(#packets[p].residents == 1)
 local id, age, shirt = me().id, me().age, me().look.shirt
 checkRig()
 print("PASS: simulated tap Book > summon, verified description matching using synthetic catalog response")
+-- In this mode we take a separate, full client-led route. The only injected inputs are
+-- user taps, elapsed time, character positions and service responses. No inventory edits.
+if args[3] == "solstice" then
+    local function choose(label)
+        assert(root.Menu.Visible, "sheet missing for " .. label)
+        local seen = {}
+        for i = 1, 70 do
+            local button = root.Menu.Choices:FindFirstChild("Row" .. i)
+            if not button then
+                break
+            end
+            if button.Text:sub(1, #label) == label then
+                press(button)
+                return
+            end
+            table.insert(seen, button.Text)
+        end
+        error("No action " .. label .. " in " .. root.Menu.Heading.Text .. " / " .. table.concat(seen, " ~ "))
+    end
+    local function dismiss()
+        if root.Menu.Visible then
+            press(root.Menu.Close)
+        end
+    end
+    local function journal()
+        dismiss()
+        if root.Objective.Compass.Visible then
+            press(root.Objective.Compass)
+        end
+        press(root.Objective.Journal)
+    end
+    local function walkTo(pt)
+        dismiss()
+        local v = V(pt.x, 3.8, pt.z)
+        p.Character:PivotTo(CF(v))
+        cam.CFrame = CF(v + V(0, 1.4, 0))
+        tick(0.57)
+        run.PreSimulation:fire(0.57)
+    end
+    local function pin(x, z)
+        target = { Instance = camp.Glade.Meadow, Position = V(x, 0, z) }
+        uis.TouchTapInWorld:fire(R.Vector2.new(164, 273), false)
+        tick(0.14)
+        run.PreSimulation:fire(0.14)
+    end
+    local function rejoin()
+        local seq = packets[p].seq
+        players.PlayerRemoving:fire(p)
+        players.PlayerAdded:fire(p)
+        tick(0.604)
+        camp = world.Glade_123
+        run.PreSimulation:fire(0.604)
+        assert(packets[p].seq == seq, "snapshot lost")
+    end
+    local tray = root.Toolbox
+    local sites = { { 10.25, 12.125 }, { -12.25, 13.125 }, { 7, 25 }, { -9, 26 }, { -22, 31 } }
+    local function plan(k)
+        journal()
+        choose("Постройки")
+        local kind = C.BuildList[k]
+        choose(C.Buildings[kind].label)
+        assert(tray.Visible, "no ghost for " .. kind .. " / " .. tostring(root.Toast.Text))
+        local ghost = world.LocalTentPreview
+        assert(ghost:GetAttribute("Design") == kind and ghost.Canvas)
+        assert(#ghost:GetDescendants() >= 80)
+        if k == 2 then
+            press(tray.Tool3)
+            press(tray.Tool3)
+        end
+        pin(sites[k][1], sites[k][2])
+        assert(tray.Tool4.Text == "В план", "plot " .. kind .. " / " .. tray.Target.Text)
+        local seq = packets[p].seq
+        press(tray.Tool4)
+        assert(packets[p].seq == seq + 1, "plan denied " .. kind .. " / " .. root.Toast.Text)
+    end
+    local function craftSteps()
+        local a = camp.Residents.Resident1
+        return a:GetAttribute("Action")
+    end
+    -- Real menu callbacks, with catalog assembly simulated. Preserve outfit, age, original roll.
+    local originalHair = me().look.hair
+    choose("Гардероб")
+    choose("Другая причёска")
+    assert(me().style.hair ~= originalHair and me().look.hair == originalHair)
+    rejoin()
+    assert(me().style.hair ~= originalHair and me().age == age)
+    tick(6.6)
+    touch(camp.Residents.Resident1.R15.Head)
+    choose("Гардероб")
+    choose("Вернуть причёску")
+    assert(me().style == nil and me().look.hair == originalHair)
+    print("PASS: hair change and restoration through real wardrobe callbacks including rejoin")
+    local HUD = runScript(rs.Shared.Hud)
+    local function atlasTest()
+        journal()
+        choose("Карта и маршруты")
+        local menu = root.Menu
+        local list = menu.Choices
+        local atlas = list.Atlas
+        assert(atlas.You and atlas.River and list.Row1.Position.Y.Offset >= HUD.AtlasHeight)
+        for i = 1, 5 do
+            assert(atlas["Bridge" .. i])
+        end
+        for _, dimensions in
+            {
+                { 300, 530 },
+                { 320, 510 },
+                { 360, 688 },
+                { 393, 764 },
+                { 412, 800 },
+                { 480, 261 },
+                { 580, 285 },
+                { 712, 314 },
+                { 852, 357 },
+                { 1280, 660 },
+            }
+        do
+            local w, h = table.unpack(dimensions)
+            root.AbsoluteSize = R.Vector2.new(w, h)
+            root:GetPropertyChangedSignal("AbsoluteSize"):fire()
+            assert(menu.Size.X.Offset <= w - 20 and menu.Size.Y.Offset <= h - 16)
+            local aw = menu.Size.X.Offset + list.Size.X.Offset + atlas.Size.X.Offset
+            local ah = atlas.Size.Y.Offset
+            local markers = {}
+            for _, pin in HUD.Pins do
+                local b = atlas["Pin" .. pin[1]]
+                local x, y = b.Position.X.Scale * aw, b.Position.Y.Scale * ah
+                assert(
+                    b.Size.X.Offset >= 48
+                        and b.Size.Y.Offset >= 48
+                        and x >= 24
+                        and y >= 24
+                        and x <= aw - 24
+                        and y <= ah - 24
+                )
+                for _, pos in markers do
+                    assert(
+                        math.abs(pos[1] - x) >= 48 or math.abs(pos[2] - y) >= 48,
+                        "overlapping touch target " .. b.Name .. " / " .. pos[3]
+                    )
+                end
+                table.insert(markers, { x, y, b.Name })
+            end
+            assert(#markers == 10 and list.Row1.Size.Y.Offset >= 48)
+        end
+        root.AbsoluteSize = R.Vector2.new(360, 675)
+        root:GetPropertyChangedSignal("AbsoluteSize"):fire()
+        -- A sync during a press must not replace buttons that haven't changed.
+        local kept = list.Row1
+        local oldEvent = kept.Activated
+        list.CanvasPosition = R.Vector2.new(0, 135)
+        rs.CampRequest:FireServer({ op = "sync" })
+        assert(list.Row1 == kept and list.Atlas == atlas and list.CanvasPosition.Y == 135)
+        local view = cam.CFrame
+        press(atlas.Pin12)
+        assert(root.Objective.Compass.Visible and root.Objective.Compass.Text:find("Зимние ворота"))
+        assert(cam.CFrame == view and root.Objective.Compass.Text:find("мосту"))
+        press(root.Objective.Compass)
+        journal()
+        oldEvent:fire()
+        assert(
+            root.Menu.Visible and not root.Objective.Compass.Visible,
+            "stale button executed on another page"
+        )
+        dismiss()
+    end
+    atlasTest()
+    print(
+        "PASS: in-place mobile atlas, 10 x 10 touch zones, 5 bridges, durable row/scroll on sync and stale tap rejection"
+    )
+    for k = 1, 5 do
+        plan(k)
+    end
+    local submitted = packets[p].seq
+    assert(#packets[p].orders + #packets[p].tents == 5)
+    local saw, berry, mix, basket, interrupt = false, false, false, false, false
+    waitUntil(540, function()
+        local action = craftSteps()
+        if action == "saw" then
+            saw = true
+            assert(
+                camp.Residents.Resident1.Saw.Blade and camp.Construction[me().job.tent]:GetAttribute("Working")
+            )
+        end
+        if action == "gather" then
+            berry = true
+        end
+        if action == "mix" then
+            mix = true
+            assert(camp.Residents.Resident1.Spoon.Scoop)
+        end
+        if action == "basket" then
+            local cargo = camp.Residents.Resident1.Log
+            assert(cargo and cargo:GetAttribute("Goods"))
+            local kind = cargo:GetAttribute("Goods")
+            assert(cargo:FindFirstChild(({ berry = "Currant", pie = "Crust", plank = "Plank" })[kind]))
+            for _, piece in cargo:GetChildren() do
+                assert(
+                    not piece.Anchored
+                        and not piece.CanCollide
+                        and not piece.CanQuery
+                        and piece.Binding.Part0 == cargo
+                )
+            end
+            basket = true
+            if not interrupt then
+                local before = packets[p].plank
+                local token = me().job.token
+                rejoin()
+                assert(me().job.token == token and packets[p].plank == before, "double credit")
+                interrupt = true
+            end
+        end
+        local data = packets[p]
+        return #data.tents == 5
+            and data.tents[5].stage == 3
+            and data.plank >= 6
+            and data.berry >= 6
+            and data.pie >= 4
+            and not me().job
+    end)
+    assert(saw and berry and mix and basket and interrupt, "missing poses")
+    assert(packets[p].seq == submitted and #packets[p].orders == 0)
+    local mill
+    for _, t in packets[p].tents do
+        local m = camp.Construction[t.id]
+        assert(m:GetAttribute("Design") == (t.kind or "tent") and m.Frame and m.Canvas)
+        if t.kind == "mill" then
+            mill = t.id
+        end
+    end
+    print(
+        "PASS: 5 native plan previews via Journal -> taps -> one autonomous builder -> 3 production lines -> hall, reconnect during loaded return; simulated seconds",
+        math.floor(clock)
+    )
+    local function inventory()
+        journal()
+        choose("Склад и производство")
+    end
+    inventory()
+    choose("Только стройка")
+    assert(packets[p].policy == "orders")
+    choose("Лесопилка")
+    choose("Пауза после партии")
+    assert(camp.Construction[mill]:GetAttribute("Paused"))
+    choose("Лесопилка")
+    choose("Перенести")
+    local balance = packets[p].wood
+    pin(-12.5, 13.05)
+    assert(tray.Tool4.Text == "Сюда", "overlap with own building " .. tray.Target.Text)
+    press(tray.Tool4)
+    assert(packets[p].tents[2].x == -12.5 and packets[p].tents[2].turn == 0 and packets[p].wood == balance)
+    print("PASS: free turn and 0.25-stud correction of a paid building on its own footprint")
+    inventory()
+    choose("Лесопилка")
+    choose("Перенести")
+    pin(-31.3, 24.5)
+    assert(
+        tray.Tool4.Text == "Занято" and tray.Target.Text:find("постройка"),
+        "occupied site should be blocked"
+    )
+    pin(-33, 24.5)
+    assert(tray.Tool4.Text == "Сюда", tray.Target.Text)
+    local wood = packets[p].wood
+    press(tray.Tool4)
+    local moved = false
+    for _, t in packets[p].tents do
+        if t.id == mill and t.x == -33 then
+            moved = true
+        end
+    end
+    assert(moved and packets[p].wood == wood, "relocation failed")
+    inventory()
+    choose("Лесопилка")
+    choose("Продолжить")
+    assert(not camp.Construction[mill]:GetAttribute("Paused"))
+    choose("Для ярмарки")
+    assert(packets[p].policy == "fair")
+    dismiss()
+    waitUntil(325, function()
+        local data = packets[p]
+        return data.plank >= 12 and data.pie >= 8 and data.berry >= 12 and not me().job
+    end)
+    print("PASS: tap production controls, pause / move / resume a paid sawmill, double fair reserves")
+    journal()
+    choose("Фонари и сани")
+    choose("Мельница")
+    assert(root.Objective.Compass.Visible)
+    press(root.Objective.Compass)
+    for i, point in C.Stations do
+        walkTo(point)
+        assert(root.Primary.Text == "Зажечь фонарь", root.Primary.Text)
+        if i == 2 then
+            touch(camp.Festival.Station2.Beacon)
+        else
+            press(root.Primary)
+        end
+        choose("Зажечь  ·")
+        assert(packets[p].lights[i] and camp.Festival["Station" .. i]:GetAttribute("Lit"), root.Toast.Text)
+        if i == 1 then
+            local blade = camp.Festival.Station1.Rotor.Blade
+            local here = blade.CFrame
+            tick(0.19)
+            run.PreSimulation:fire(0.19)
+            assert((here.Position - blade.CFrame.Position).Magnitude > 0.02, "windmill remained still")
+            choose("На санях  ·  Книга")
+            assert(math.abs(p.Character.HumanoidRootPart.CFrame.Z - C.Spawn[2]) < 0.2, root.Toast.Text)
+            tick(2.2)
+            journal()
+            choose("Фонари и сани")
+            choose("На санях  ·  Мельница")
+            assert(math.abs(p.Character.HumanoidRootPart.CFrame.X - point.x) < 0.2, root.Toast.Text)
+        end
+    end
+    walkTo(C.FestivalPoint)
+    press(root.Primary)
+    choose("Зажечь ёлку")
+    assert(packets[p].fete and camp:GetAttribute("Theme") == 2)
+    assert(camp.Festival.StarSquare.CrownLight.Transparency == 0)
+    dismiss()
+    waitUntil(35, function()
+        return craftSteps() == "dance"
+    end)
+    local sky = camp.LocalAurora
+    assert(sky.Band1.Enabled and sky.Band2.Enabled and sky.Band3.Enabled)
+    local oldCurve = sky.Band1.CurveSize0
+    tick(0.45)
+    run.PreSimulation:fire(0.45)
+    assert(oldCurve ~= sky.Band1.CurveSize0)
+    services.GuiService.ReducedMotionEnabled = true
+    tick(0.64)
+    run.PreSimulation:fire(0.64)
+    assert(not sky.Band1.Enabled and not camp.Festival.LocalSnow.Flakes.Enabled)
+    local function countLights()
+        local count = 0
+        for _, o in camp:GetDescendants() do
+            if o:IsA("PointLight") and o.Enabled then
+                count += 1
+            end
+        end
+        return count
+    end
+    assert(countLights() <= 4, "reduced light budget")
+    services.GuiService.ReducedMotionEnabled = false
+    for _ = 1, 23 do
+        run.RenderStepped:fire(1 / 20)
+    end
+    tick(0.65)
+    run.PreSimulation:fire(0.65)
+    assert(not sky.Band2.Enabled and camp.Festival.LocalSnow.Flakes.Rate == 21 and countLights() <= 6)
+    for _ = 1, 70 do
+        run.RenderStepped:fire(1 / 60)
+    end
+    tick(0.68)
+    run.PreSimulation:fire(0.68)
+    assert(sky.Band2.Enabled and camp.Festival.LocalSnow.Flakes.Rate == 52 and countLights() <= 12)
+    print("PASS: 3 local aurora bands, reduced motion and simulated low/normal rate light caps 4/6/12")
+    for _, site in packets[p].tents do
+        if site.kind == "lodge" then
+            for i = 1, 3 do
+                assert(camp.Construction[site.id].Canvas["Seal" .. i].Material == E.Material.Neon)
+            end
+        end
+    end
+    local experience = packets[p].revision
+    local foot = camp.Residents.Resident1.Marker.CFrame.Position
+    assert(math.abs(foot.X - C.Gathering[1][1]) < 0.2)
+    tick(1.5)
+    assert(packets[p].revision == experience and not me().job)
+    print("PASS: autonomous festival visit and dance without extra data mutations")
+    walkTo(C.Post)
+    press(root.Primary)
+    assert(root.Menu.Heading.Text:find("Почта"))
+    for i, point in C.Presents do
+        walkTo(point)
+        touch(camp.Festival["Mail" .. i].Envelope)
+        choose("Прочесть")
+        assert(packets[p].presents[i] and not camp.Festival:FindFirstChild("Mail" .. i))
+    end
+    walkTo(C.Fair)
+    press(root.Primary)
+    for i = 1, 3 do
+        choose("Отдать")
+        assert(packets[p].trades == i, root.Toast.Text)
+    end
+    choose("Награда")
+    local bulb = camp.Festival.BellsMarket.Fairy
+    local previous = bulb.Color
+    choose("Лунный лёд")
+    assert(packets[p].theme == 4 and bulb.Color ~= previous, "lamp color did not change")
+    local initialColor = camp.Store.Pane1.Color
+    journal()
+    choose("Просьбы жительниц")
+    choose(me().name)
+    assert(root.Menu.Meta.Text == C.Wishes[1].ask)
+    choose("К цели")
+    assert(root.Objective.Compass.Text:find("витраж"))
+    walkTo(C.Window)
+    assert(root.Primary.Text == "Лунный витраж")
+    press(root.Primary)
+    choose(me().name)
+    local before = packets[p].plank
+    choose("Помочь")
+    assert(packets[p].plank == before - 2 and packets[p].wishes[1] and camp.Store.Pane1.Color ~= initialColor)
+    assert(root.Menu.Meta.Text == C.Wishes[1].reply and camp.Store.Garnet1.Transparency == 0)
+    print("PASS: wish from Journal, route to granary, audited debit, thanks and stained glass update")
+    dismiss()
+    local zone = camp.Festival.WinterChapel
+    zone.Parent = nil
+    tick(0.61)
+    run.PreSimulation:fire(0.61)
+    zone.Parent = camp.Festival
+    tick(0.61)
+    run.PreSimulation:fire(0.61)
+    print("PASS: streamed landmark reattachment, lit windmill moves and market bulbs change color")
+    rejoin()
+    assert(packets[p].fete and packets[p].trades == 3 and packets[p].theme == 4)
+    assert(
+        packets[p].wishes[1] and camp.Store:GetAttribute("Wishes") == 1 and camp.Store.Garnet1.Transparency == 0
+    )
+    assert(camp:GetAttribute("Theme") == 4 and not camp.Festival:FindFirstChild("Mail1"))
+    assert(camp.Festival.Station1:GetAttribute("Lit") and camp.Festival.Station3:GetAttribute("Lit"))
+    assert(me().id == id)
+    print(
+        "PASS: navigation, three beacons, two sleigh transfers, festival, three letters, three market orders, unlocked theme and final rejoin through embedded scripts."
+    )
+    -- Fill the second half of the Book via the same UI and server as one inhabitant.
+    walkTo(C.Home)
+    for i = 2, C.MaxResidents do
+        touch(camp.Book.Touch)
+        choose("Призвать жительницу")
+        assert(#packets[p].residents == i and camp.Residents["Resident" .. i]:FindFirstChild("R15"))
+        choose(if i == 6 then "Лес  ·" else "Мастерские  ·")
+    end
+    local function fullShelves()
+        local data = packets[p]
+        for _, worker in data.residents do
+            if worker.job then
+                return false
+            end
+        end
+        return data.wood >= C.StockTarget and data.plank >= 12 and data.berry >= 12 and data.pie >= 8
+    end
+    waitUntil(370, fullShelves)
+    walkTo(C.Window)
+    local savedAppearances = {}
+    for i, r in packets[p].residents do
+        local rig = camp.Residents["Resident" .. i].R15
+        local height = rig:GetAttribute("HeightStuds")
+        assert(height and math.abs(height - camp:GetAttribute("PlayerHeight")) < 0.01)
+        savedAppearances[i] = { r.id, r.look.hair, r.look.dress, r.look.eyes }
+        if i > 1 then
+            dismiss()
+            press(root.Primary)
+            choose(r.name .. "  ·")
+            choose("Помочь")
+            assert(camp.Store:GetAttribute("Wishes") == i, root.Toast.Text)
+            assert(camp.Store["Garnet" .. i].Transparency == 0)
+        end
+    end
+    choose("Все просьбы")
+    choose("Рубиновые огни")
+    choose("Рубиновые огни")
+    assert(packets[p].theme == 5, root.Toast.Text)
+    waitUntil(220, fullShelves)
+    rejoin()
+    assert(camp.Store:GetAttribute("Wishes") == 6 and packets[p].theme == 5)
+    for i, r in packets[p].residents do
+        local key = savedAppearances[i]
+        assert(r.id == key[1] and r.look.hair == key[2] and r.look.dress == key[3] and r.look.eyes == key[4])
+    end
+    print(
+        "PASS: 6 residents summoned via Book, mixed jobs, resupply, 6 unique favors, full rose window, fifth palette, persistent identities"
+    )
+    walkTo(C.FestivalPoint)
+    local function crowdCount()
+        local count = 0
+        for _, a in camp.Residents:GetChildren() do
+            if a:GetAttribute("Action") == "dance" then
+                count += 1
+            end
+        end
+        return count
+    end
+    waitUntil(34, function()
+        return crowdCount() == C.MaxResidents
+    end)
+    local beforeDance = camp.Residents.Resident2.R15.UpperTorso.RightShoulder.Transform
+    for k = 1, 10 do
+        tick(0.05)
+        run.PreSimulation:fire(0.05)
+    end
+    assert(camp.Residents.Resident2.R15.UpperTorso.RightShoulder.Transform ~= beforeDance)
+    walkTo(C.Home)
+    waitUntil(28, function()
+        for _, a in camp.Residents:GetChildren() do
+            if a:GetAttribute("Action") ~= "warm" then
+                return false
+            end
+        end
+        return true
+    end)
+    print("PASS: six simultaneous party guests, arm motion and full group return when leaving square")
+    -- Export only native geometry produced by this exact offline playthrough, for an external renderer.
+    -- Deliberately exclude test doubles, named players, rigs, UI, server code and save records.
+    if args[4] == "snapshot" then
+        local state = camp:Clone()
+        state.Name = "FestivalAfterPlay"
+        state.Residents:Destroy()
+        if state:FindFirstChild("LocalAurora") then
+            state.LocalAurora:Destroy()
+        end
+        for _, v in state:GetDescendants() do
+            if v:IsA("BillboardGui") then
+                v:Destroy()
+            end
+        end
+        state:SetAttribute("Owner", nil)
+        for _, node in state:GetDescendants() do
+            assert(
+                not node:IsA("LuaSourceContainer") and not node:IsA("Humanoid") and not node:IsA("BillboardGui")
+            )
+        end
+        fs.writeFile("build/Evening.rbxmx", R.serializeModel({ state }, true))
+        print(
+            "PASS: exported sanitized post-play model from embedded server, five paid buildings, no mock avatars"
+        )
+    end
+    players.PlayerRemoving:fire(p)
+    shutdown()
+    print(
+        "PASS: complete mobile controller scenario, simulated services and inputs only, no Studio or real phone."
+    )
+    return
+end
+
 press(root.Menu.Close)
 press(root.Objective.Roster)
 row(3, "Проверка")
-assert(root.Menu.Heading.Text == "Winter  ·  0.1.2  ·  v2", root.Menu.Heading.Text)
-print("PASS: Winter 0.1.2 and profile version v2 displayed through the live menu code")
+assert(root.Menu.Heading.Text == "Solstice  ·  0.1.3  ·  v3", root.Menu.Heading.Text)
+print("PASS: Solstice 0.1.3 and profile version v3 displayed through the live menu code")
 row(2, "Убрать снег")
 assert(not camp.Festival.LocalSnow.Flakes.Enabled)
 local stowed = camp.Book.Prism.CFrame
@@ -1167,7 +1759,7 @@ if cloud then
     assert(
         reads7 == 1 and legacy.state.schema == 1 and legacy.state.tents[1].stage == 2 and legacy.state.wood == 4
     )
-    assert(mockData["glade/789"].state.schema == 2 and mockData["glade/789"].state.wood == 8)
+    assert(mockData["glade/789"].state.schema == 3 and mockData["glade/789"].state.wood == 8)
     players.PlayerRemoving:fire(guest7)
     print(
         "PASS: embedded Winter server imported #7 paid frame + carry, interrupted, resumed, finished, rejoined. Legacy read only once, 8 wood."

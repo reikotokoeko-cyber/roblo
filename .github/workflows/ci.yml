@@ -2,6 +2,8 @@ name: Winter CI
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,12 +14,18 @@ jobs:
       github.repository == 'reikotokoeko-cyber/roblo' &&
       github.repository_owner == 'reikotokoeko-cyber' &&
       github.event.repository.fork == false &&
-      github.ref == 'refs/heads/main' &&
-      github.ref_type == 'branch' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      ((github.ref == 'refs/heads/main' && github.ref_type == 'branch' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+       (github.event_name == 'pull_request' && github.base_ref == 'main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Refuse fork sources before checkout
+        if: >-
+          github.event_name == 'pull_request' &&
+          (github.event.pull_request.head.repo.full_name != github.repository ||
+           github.event.pull_request.head.repo.fork != false)
+        run: exit 1
       - name: Read the exact commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -39,9 +47,9 @@ jobs:
       - name: Store only map, checksums and the non-sensitive report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: winter-${{ github.run_id }}-${{ github.run_attempt }}
+          name: solstice-013-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist/Geroi_Winter.rbxlx
+            dist/Geroi_Solstice_013.rbxlx
             dist/SHA256SUMS
             dist/verification.json
           retention-days: 14

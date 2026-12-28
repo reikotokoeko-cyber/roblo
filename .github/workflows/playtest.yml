@@ -1,9 +1,9 @@
-name: Winter Playtest
+name: Solstice Playtest
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Версия кандидата из README'
+        description: 'Версия Solstice из README'
         type: string
         required: true
       previous:
@@ -11,7 +11,7 @@ on:
         type: string
         required: true
       closed:
-        description: 'Проверены закрытый Playtest, резерв №7 и отдельные сохранения Winter'
+        description: 'Проверены закрытый Playtest, резерв №7 и отдельные сохранения Solstice. Другие загрузки остановлены'
         type: boolean
         default: false
         required: true
@@ -33,7 +33,8 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner &&
-      github.run_attempt == '1'
+      github.run_attempt == '1' &&
+      github.ref_protected == true
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -66,9 +67,9 @@ jobs:
       - name: Store only map, checksums and the non-sensitive report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: winter-${{ github.run_id }}-${{ github.run_attempt }}
+          name: solstice-013-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist/Geroi_Winter.rbxlx
+            dist/Geroi_Solstice_013.rbxlx
             dist/SHA256SUMS
             dist/verification.json
           retention-days: 14
@@ -77,7 +78,7 @@ jobs:
           overwrite: false
 
   publish:
-    name: Publish Winter to closed Playtest
+    name: Publish Solstice to closed Playtest
     needs: build
     if: >-
       needs.build.result == 'success' &&
@@ -91,7 +92,7 @@ jobs:
       github.triggering_actor == github.repository_owner &&
       github.run_attempt == '1' &&
       github.ref_protected == true &&
-      inputs.version == '0.1.2' && inputs.previous == '7' && inputs.closed == true
+      inputs.version == '0.1.3' && inputs.previous == '7' && inputs.closed == true
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     environment: roblox-playtest
@@ -110,7 +111,7 @@ jobs:
       - name: Read artifact only from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: winter-${{ github.run_id }}-${{ github.run_attempt }}
+          name: solstice-013-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidate
           digest-mismatch: error
       - name: Reserve once, publish once, verify the Roblox operation

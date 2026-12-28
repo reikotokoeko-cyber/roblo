@@ -300,6 +300,55 @@ return function(w)
         orb(welcome, "Drift", p[1], 0.008, p[2], p[3] * 2, 0.78, p[3] * 1.51, "snow", "Snow")
     end
 
+    -- A high canopy of boughs supported by the two existing lamp bases above the reading path.
+    -- Track the player's line of sight from the open book to the distant star.
+    local arrival = group("Arrival", winter)
+    local a, b = V(-5.56, 9.24, 9.03), V(8, 15.33, -11)
+    for _, p in { a, b } do
+        post(arrival, "Extension", p.X, (p.Y + 6.91) / 2, p.Z, p.Y - 6.82, 0.181, "iron", "Metal")
+        post(arrival, "Braid", p.X, p.Y - 0.283, p.Z, 0.187, 0.392, "brass", "Metal")
+        orb(arrival, "Bead", p.X, p.Y + 0.12, p.Z, 0.348, 0.54, 0.348, "gold", "Metal")
+    end
+    festoon(arrival, a, b, 1.53, 22, true)
+    for j = 1, 13 do
+        local u = (j - 0.5) / 13
+        local at = a + (b - a) * u - V(0, 4 * u * (1 - u) * 1.53, 0)
+        local height = if j % 3 == 0 then 1.28 elseif j % 2 == 0 then 0.834 else 0.52
+        if j == 5 or j == 6 then
+            height = 0.378
+        end
+        post(arrival, "FineChain", at.X, at.Y - height / 2, at.Z, height, 0.04, "gold", "Metal")
+        local cf = CF(at.X, at.Y - height, at.Z)
+        if j % 3 == 0 and j ~= 6 then
+            w.kite(arrival, "Crystal", cf * CF(0, -0.407, 0), 0.429, 0.886, 0.237, "candle", "Neon")
+            for _, s in { -1, 1 } do
+                line(arrival, "Gilt", cf, 0, 0.22, 0.343 * s, -0.411, 0, 0.064, 0.086, "gold", "Metal")
+                line(arrival, "Gilt", cf, 0, -1.03, 0.343 * s, -0.411, 0, 0.064, 0.086, "gold", "Metal")
+            end
+        else
+            orb(
+                arrival,
+                "Fairy",
+                at.X,
+                at.Y - height - 0.12,
+                at.Z,
+                0.239,
+                0.287,
+                0.239,
+                if j % 2 == 0 then "blush" else "candle",
+                "Neon"
+            )
+        end
+    end
+    for i = 0, 4 do
+        local theta = math.rad(-75 + i * 34)
+        local x, z = math.sin(theta) * 1.864, 5 + math.cos(theta) * 1.62
+        local size = if i % 2 == 0 then 0.305 else 0.234
+        if math.abs(x) > 0.69 then
+            post(arrival, "TeaLight", x, 0.254, z, 0.367, size, "cream", "SmoothPlastic")
+            orb(arrival, "Wick", x, 0.579, z, 0.139, 0.27, 0.144, "candle", "Neon")
+        end
+    end
     -- A chain of lanterns on each of the three winter roads, with lower contrast than the interactable book.
     local trails = group("MoonTrails", winter)
     local function bollard(x, z, lit)
@@ -750,6 +799,7 @@ return function(w)
             end
         end
     end
+    require("./solstice")(w, winter, festoon, parcel, wreath, star)
     local weather = box(winter, "LocalSnow", 0, 23, 0, 54, 0.18, 54, "frost", "SmoothPlastic", false)
     weather.Transparency = 1
     weather.CanQuery = false
@@ -771,7 +821,8 @@ return function(w)
     emitter.Transparency = R.NumberSequence.new(0.212)
     for _, o in winter:GetDescendants() do
         if o:IsA("BasePart") then
-            if not o.CanCollide then
+            -- Preserve intentional raycast targets for seasonal interactions.
+            if not o.CanCollide and o.Name ~= "Beacon" and o.Name ~= "Envelope" then
                 o.CanQuery = false
             end
             if

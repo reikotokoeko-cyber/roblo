@@ -12,7 +12,7 @@ function Profiles.memory()
         end,
     }
 end
-function Profiles.create(C, M, store, clock, delay, legacy)
+function Profiles.create(C, M, store, clock, delay, legacy, winter)
     local S = {}
     local function update(key, edit)
         for i = 1, 3 do
@@ -35,17 +35,26 @@ function Profiles.create(C, M, store, clock, delay, legacy)
     function S.open(owner, seed, ticket)
         local key = "glade/" .. tostring(owner)
         -- A different store leaves Moon #7 fully usable as a rollback.
-        -- Read Moon only when no Winter profile exists. Never write the Moon profile.
+        -- Solstice first tries Winter, then Moon. Neither previous store has a write path.
         local imported = nil
-        if legacy then
+        if legacy or winter then
             local ok, existing = pcall(store.GetAsync, store, key)
             if not ok then
                 return nil, "unavailable"
             end
             if not existing then
-                local loaded, prior = pcall(legacy.GetAsync, legacy, key)
-                if not loaded then
-                    return nil, "unavailable"
+                local prior = nil
+                for _, source in { winter or false, legacy or false } do
+                    if source then
+                        local loaded, value = pcall(source.GetAsync, source, key)
+                        if not loaded then
+                            return nil, "unavailable"
+                        end
+                        if value ~= nil then
+                            prior = value
+                            break
+                        end
+                    end
                 end
                 if prior ~= nil then
                     if

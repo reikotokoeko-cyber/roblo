@@ -29,16 +29,31 @@ Text.status = {
     supply = "Идёт на склад",
     bring = "Несёт материалы",
     base = "Кладёт основание",
-    frame = "Натягивает полог",
+    frame = "Отделывает крышу",
+    fetch = "Забирает сырьё",
+    deliver = "Идёт в мастерскую",
+    basket = "Несёт готовую партию",
+    shelve = "Раскладывает товар",
 }
 Text.species = { Vampire = "Вампирша", Demon = "Демоница" }
 function Text.role(r)
     return if r.role == "wood"
         then "Лес"
+        elseif r.role == "maker" then "Мастерские"
         elseif r.role == "builder" then "Стройка"
         else "Без смены"
 end
 function Text.task(r)
+    if r.job and r.job.step == "make" then
+        return ({
+            mill = "Пилит доски",
+            garden = "Собирает ягоды",
+            oven = "Печёт пироги",
+        })[r.job.recipe]
+    end
+    if r.role == "maker" and not r.job then
+        return "Проверяет запасы"
+    end
     if not r.job and r.role then
         return if r.role == "wood" then "Следит за запасом" else "Ждёт план"
     end
@@ -48,7 +63,10 @@ function Text.age(n)
     local suffix = if n == 21 then " год" elseif n >= 22 and n <= 24 then " года" else " лет"
     return tostring(n) .. suffix
 end
-function Text.goal(p, c)
+function Text.goal(p, c, town)
+    if town and #p.residents > 0 and (#p.tents > 0 or #p.orders > 0) then
+        return town.progress(c, p)
+    end
     if p.orders and #p.orders > 0 then
         return "В очереди  ·  " .. #p.orders,
             p.waiting or "Жительницы сами соберут дерево и построят."

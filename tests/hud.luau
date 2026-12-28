@@ -65,4 +65,4 @@ for _, z in C.BridgeZ do
         assert(not bridge)
     end
 end
-print("PASS: relative route directions, approach, both directions on three bridges and arrival")
+print("PASS: relative route directions, approach, both directions on five bridges and arrival")

@@ -16,7 +16,8 @@ local P = require(shared.Placement)
 local Footprint = require(shared.Footprint)
 local T = require(shared.Text)
 local A = require(script.Parent.Appearance)
-local M = require(script.Parent.Core).create(C, A, P)
+local B = require(shared.Town)
+local M = require(script.Parent.Core).create(C, A, P, B, require(script.Parent.Economy))
 local Profiles = require(script.Parent.Profiles)
 local Scene = require(script.Parent.Scene)
 local Journey = require(script.Parent.Journey)
@@ -26,7 +27,8 @@ local dataStore = if studio
     then Profiles.memory()
     else game:GetService("DataStoreService"):GetDataStore(C.SaveName)
 local legacy = if studio then nil else game:GetService("DataStoreService"):GetDataStore(C.LegacyName)
-local storage = Profiles.create(C, M, dataStore, os.time, task.wait, legacy)
+local previous = if studio then nil else game:GetService("DataStoreService"):GetDataStore(C.WinterName)
+local storage = Profiles.create(C, M, dataStore, os.time, task.wait, legacy, previous)
 local template = workspace:WaitForChild("Camp")
 template.Parent = nil
 local sessions, joining, slots = {}, {}, {}
@@ -42,6 +44,16 @@ local function emit(s, note, result)
         orders = d.orders,
         waiting = s.waiting,
         wood = d.wood,
+        plank = d.plank,
+        berry = d.berry,
+        pie = d.pie,
+        lights = d.lights,
+        presents = d.presents,
+        wishes = d.wishes,
+        policy = d.policy,
+        theme = d.theme,
+        fete = d.fete,
+        trades = d.trades,
         trees = d.trees,
         seq = d.seq,
         revision = d.revision,
@@ -135,13 +147,23 @@ local function runJob(s, r)
         end
     end)
 end
--- A trip to the hearth is interruptible and cannot reserve, debit or grant a resource.
--- Resting residents leave a construction footprint by themselves.
+-- A resident can leave the fireside for the feast. A new job always wins.
+-- The outing is transient: no profile writes, inventory mutations or held resource.
 local function rest(s, r)
     local a = s.scene.actors[r.id]
     local now = os.clock()
     a.idleAt = a.idleAt or now
-    if a.rest or s.running[r.id] or now - a.idleAt < 6 + r.index * 0.7 then
+    if s.running[r.id] or now < (a.nextWalk or 0) then
+        return
+    end
+    local start = s.feast
+    local visit = start and now - start >= 0.6 * (r.index - 1) and now - start < 36
+    local activity = if visit then "dance" else "warm"
+    local moving = if visit then "visit" else "return"
+    if a.rest == moving or a.rest == activity then
+        return
+    end
+    if not visit and not a.rest and now - a.idleAt < 6 + r.index * 0.7 then
         return
     end
     local key = {}
@@ -150,12 +172,12 @@ local function rest(s, r)
         return not s.closing
             and not s.paused
             and not r.job
-            and a.rest == "return"
+            and a.rest == moving
             and a.walkKey == key
             and os.time() < s.handle.expires
     end
-    local point = C.Rest[r.index]
-    s.scene:relax(a, "return")
+    local point = if visit then C.Gathering[r.index] else C.Rest[r.index]
+    s.scene:relax(a, moving)
     task.spawn(function()
         local ok, arrived = pcall(
             Journey.walk,
@@ -168,18 +190,19 @@ local function rest(s, r)
             workspace,
             task.wait
         )
-        if a.walkKey ~= key or s.closing or a.rest ~= "return" or r.job then
+        if a.walkKey ~= key or s.closing or a.rest ~= moving or r.job then
             return
         end
         if ok and arrived and active() then
-            s.scene:move(a, a.pos, s.scene:point(C.Hearth[1], C.Hearth[2]) - a.pos)
-            s.scene:relax(a, "warm")
+            local interest = if visit then s.scene:point(2, -30.4) else s.scene:point(C.Hearth[1], C.Hearth[2])
+            s.scene:move(a, a.pos, interest - a.pos)
+            s.scene:relax(a, activity)
         else
             if not ok then
-                warn("[Camp] Hearth route", r.index, arrived)
+                warn("[Camp] Social route", r.index, arrived)
             end
             s.scene:relax(a, nil)
-            a.idleAt = os.clock() + C.RetrySeconds
+            a.nextWalk = os.clock() + C.RetrySeconds
         end
     end)
 end
@@ -191,6 +214,21 @@ local function heartbeat(s)
     local char = s.player.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local here = if root then root.CFrame.Position - scene.offset else nil
+    -- Repeat only for a player who actually visits the lit tree. Limit the pathfinding burst.
+    if
+        d.fete
+        and here
+        and os.clock() >= (s.nextFestival or 0)
+        and B.close(C.FestivalPoint, { here.X, here.Z }) < 16
+    then
+        s.feast = os.clock()
+        s.nextFestival = s.feast + 93
+    end
+    if
+        s.feast and (not here or os.clock() > s.feast + 36 or B.close(C.FestivalPoint, { here.X, here.Z }) > 23)
+    then
+        s.feast = nil
+    end
     local function clear(x, z, w, h)
         if here and math.abs(here.X - x) < w and math.abs(here.Z - z) < h then
             return false
@@ -208,28 +246,32 @@ local function heartbeat(s)
         return clear(tree[1], tree[2], 1.85, 1.85)
     end)
     local groundBlocked = false
-    local assigned = M.dispatch(d, {
-        position = function(r)
-            local pos = scene.actors[r.id].pos - scene.offset
-            return { pos.X, pos.Z }
-        end,
-        ready = function(id)
-            return (s.skip[id] or 0) <= os.clock()
-        end,
-        treeAvailable = function(i)
-            return scene:tree(i)
-        end,
-        ground = function(x, z, turn)
-            local w, h = P.size(C, turn)
-            local why = if clear(x, z, w + 0.15, h + 0.15)
-                then Footprint(workspace, scene.camp, scene.offset, C, P, x, z, turn)
-                else "Отойди от контура"
-            if why then
-                groundBlocked = true
-            end
-            return why
-        end,
-    })
+    -- While the player is at the feast, postpone only *unassigned* replenishment.
+    -- Existing work and queued orders keep running. Leaving town resumes production.
+    local assigned = if s.feast and #d.orders == 0
+        then {}
+        else M.dispatch(d, {
+            position = function(r)
+                local pos = scene.actors[r.id].pos - scene.offset
+                return { pos.X, pos.Z }
+            end,
+            ready = function(id)
+                return (s.skip[id] or 0) <= os.clock()
+            end,
+            treeAvailable = function(i)
+                return scene:tree(i)
+            end,
+            ground = function(x, z, turn)
+                local w, h = P.size(C, turn)
+                local why = if clear(x, z, w + 0.15, h + 0.15)
+                    then Footprint(workspace, scene.camp, scene.offset, C, P, x, z, turn)
+                    else "Отойди от контура"
+                if why then
+                    groundBlocked = true
+                end
+                return why
+            end,
+        })
     local working, assignedRole = false, false
     for _, r in d.residents do
         if r.job then
@@ -245,6 +287,10 @@ local function heartbeat(s)
             status = "В лагере назначь строительницу."
         elseif groundBlocked then
             status = "Освободи площадку или отмени план."
+        elseif not B.has(d, C.Buildings[B.kind(d.orders[1])].requires, true) then
+            status = "Нужна постройка «"
+                .. C.Buildings[C.Buildings[B.kind(d.orders[1])].requires].label
+                .. "»"
         elseif d.wood < C.TentCost then
             status = "Ждём свободное дерево или путь."
         else
@@ -317,10 +363,47 @@ local function handle(player, msg)
         treeAvailable = function(i)
             return scene:tree(i)
         end,
-        ground = function(x, z, turn)
-            return Footprint(workspace, scene.camp, scene.offset, C, P, x, z, turn)
+        ground = function(x, z, turn, relocating)
+            if relocating or msg.op == "build" then
+                for _, a in scene.actors do
+                    local rel = a.pos - scene.offset
+                    if P.intersects(C, x, z, turn, rel.X, rel.Z, 0.65, 0.65, 0, 0.15) then
+                        return "Подожди, пока жительница отойдёт"
+                    end
+                end
+            end
+            return Footprint(workspace, scene.camp, scene.offset, C, P, x, z, turn, relocating)
         end,
     }
+    -- Only server-defined, permanently reserved pads can be destinations.
+    -- A character can never choose another plot or supply a CFrame in the remote.
+    local landing = nil
+    ctx.landing = function(destination)
+        if now < (s.nextRide or 0) then
+            return false
+        end
+        local spot = scene:point(destination.x, destination.z)
+        local scan = OverlapParams.new()
+        scan.FilterType = Enum.RaycastFilterType.Include
+        scan.FilterDescendantsInstances = { scene.camp }
+        scan.RespectCanCollide = true
+        for _, part in
+            workspace:GetPartBoundsInBox(
+                CFrame.new(spot + Vector3.new(0, 3.4, 0)),
+                Vector3.new(2.2, 5.25, 2.2),
+                scan
+            )
+        do
+            if part.CanCollide then
+                return false
+            end
+        end
+        local aim = if destination == C.Home
+            then scene:point(C.Book[1], C.Book[2])
+            else spot + Vector3.new(0, 0, -5)
+        landing = CFrame.lookAt(spot + Vector3.new(0, 3.8, 0), aim + Vector3.new(0, 3.8, 0))
+        return true
+    end
     local replacement = nil
     if msg.op == "dress" then
         local before = s.handle.data
@@ -362,14 +445,21 @@ local function handle(player, msg)
         emit(s, note, false)
         return
     end
+    if msg.op == "role" or msg.op == "plan" or msg.op == "policy" or msg.op == "pause" then
+        s.feast = nil
+    end
     if replacement then
         scene:install(r, replacement)
+    end
+    if landing and msg.op == "ride" then
+        s.nextRide = now + 2
+        char:PivotTo(landing)
     end
     sync(s, note, { op = msg.op, id = r.id })
     if r.job then
         runJob(s, r)
     end
-    if msg.op == "plan" or msg.op == "role" or msg.op == "first" then
+    if msg.op == "plan" or msg.op == "role" or msg.op == "policy" or msg.op == "pause" or msg.op == "first" then
         heartbeat(s)
     end
 end
@@ -432,7 +522,7 @@ local function enter(player)
         slot += 1
     end
     slots[slot] = player
-    local scene = Scene.create(C, T, A, Avatar, Players, template, RS.Tent, slot, player.UserId)
+    local scene = Scene.create(C, T, A, Avatar, Players, template, RS.Tent, slot, player.UserId, RS.Buildings)
     local s = {
         handle = handle,
         player = player,

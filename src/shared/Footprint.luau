@@ -1,5 +1,5 @@
 -- Same query in the preview and the authoritative server. All geometry is rebuilt from camp-local units.
-return function(world, camp, origin, c, p, x, z, turn)
+return function(world, camp, origin, c, p, x, z, turn, relocating)
     local w, d = c.HalfWidth, c.HalfDepth
     local point = origin + Vector3.new(x, 0, z)
     local frame = CFrame.new(point) * CFrame.Angles(0, turn * math.pi * 0.5, 0)
@@ -24,6 +24,9 @@ return function(world, camp, origin, c, p, x, z, turn)
     if bad then
         return bad
     end
+    -- An overlap with the building being moved is harmless. All other solids still count.
+    local houses = relocating and camp:FindFirstChild("Construction")
+    local previous = houses and houses:FindFirstChild(relocating)
     local overlaps = OverlapParams.new()
     overlaps.FilterType = Enum.RaycastFilterType.Include
     overlaps.FilterDescendantsInstances = { camp }
@@ -31,7 +34,7 @@ return function(world, camp, origin, c, p, x, z, turn)
     for _, part in
         world:GetPartBoundsInBox(frame * CFrame.new(0, 3.64, 0), Vector3.new(2 * w, 7.1, 2 * d), overlaps)
     do
-        if part.CanCollide and part.Name ~= "Meadow" then
+        if part.CanCollide and part.Name ~= "Meadow" and not (previous and part:IsDescendantOf(previous)) then
             return "Сдвинь контур от препятствия"
         end
     end

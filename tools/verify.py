@@ -35,8 +35,8 @@ def verify_xml(path):
             actual[key] = p.find("*[@name='Source']").text
         assert cl not in {"EditableImage", "EditableMesh", "UnionOperation", "SurfaceAppearance",
                           "MeshPart", "WrapLayer", "WrapTarget", "NegateOperation"}, cl
-    assert len(expected) == 15 and expected == actual, "Source mismatch"
-    print("PASS: all 15 scripts match source. SHA256", sha(path), flush=True)
+    assert len(expected) == 18 and expected == actual, "Source mismatch"
+    print("PASS: all 18 scripts match source. SHA256", sha(path), flush=True)
 
 
 def main():
@@ -76,14 +76,15 @@ def main():
         run(project, "lune", "run", "tools/world")
         run(project, "rojo", "build", "default.project.json", "-o", NAME)
         assert sha(build) == reference, "Model regeneration changed the map. Check edits and pinned tool versions."
-        print("PASS: clean regeneration of Camp and Tent matches the prebuilt models byte for byte in the place.", flush=True)
+        print("PASS: clean regeneration of Camp, Tent and Buildings matches the prebuilt models byte for byte in the place.", flush=True)
         run(project, "lune", "run", "tools/inspect", NAME)
         run(project, "lune", "run", "tests/geometry", NAME)
         run(project, "lune", "run", "tests/catalog")
         run(project, "lune", "run", "tests/view", NAME)
-        run(project, "luau", "tests/looks.luau", "tests/hud.luau", "tests/flow.luau", "tests/stress.luau", "tests/winter.luau", "tests/motion.luau", "tests/migration.luau")
+        run(project, "luau", "tests/looks.luau", "tests/hud.luau", "tests/flow.luau", "tests/stress.luau", "tests/winter.luau", "tests/motion.luau", "tests/migration.luau", "tests/town.luau")
         for mode in ("studio", "cloud"):
             run(project, "lune", "run", "tests/engine", NAME, mode)
+        run(project,"lune","run","tests/engine", NAME, "cloud","solstice")
     print("PASS: offline only. Roblox, Studio, live cloud storage and Android were not exercised.")
 
 

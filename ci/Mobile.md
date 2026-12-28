@@ -1,21 +1,14 @@
-# Winter 0.1.2 — выпуск с телефона
+# Solstice 0.1.3 с телефона
 
-Пакет подготовлен для **reikotokoeko-cyber/roblo**. Пока в GitHub нет файлов и зелёной сборки, ключ не создавай. Открывай ссылки в браузере. Если меню скрыто, включи «Версия для ПК».
+Для закрытого теста подготовлен один плейс **1168568393** в игре **479640632**. Если карта уже была отправлена с телефона или ответ неясен, не запускай GitHub Actions. У этих способов разные локальные блокировки.
 
-## Один раз
+1. Открой [историю версий](https://create.roblox.com/dashboard/creations/experiences/479640632/places/1168568393/version-history). Продолжай, только если последняя опубликованная версия **№7**, доступ **Private** для владельца и приглашённых, копия №7 доступна и других загрузок нет.
+2. Убедись, что на последнем коммите защищённой `main` зелёная [проверка Winter tests](https://github.com/reikotokoeko-cyber/roblo/actions/workflows/ci.yml). У окружения [roblox-playtest](https://github.com/reikotokoeko-cyber/roblo/settings/environments) должны оставаться ограничение на ветку `main` и подтверждение владельца. Не отключай защиту.
+3. Владелец самостоятельно сохраняет в **Environment secrets** этого окружения значение `ROBLOX_PUBLISH_KEY`. [В Roblox](https://create.roblox.com/dashboard/credentials?activeTab=ApiKeysTab) допустим один scope `universe:publish` только для этой игры. До истечения должно оставаться от 10 минут до 7 дней. Не передавай значение в чат, код, скриншоты или поля запуска.
+4. Открой [Solstice Playtest](https://github.com/reikotokoeko-cyber/roblo/actions/workflows/playtest.yml) → **Run workflow** → **main**. Введи `0.1.3` и `7`, поставь галочку после сверки условий. Старые запуски Winter не повторяй.
+5. После сборки проверь в Summary **10 798 461 байт** и SHA-256 `a6a0c9b0253b12d540751e2e32b0ae8ea226f04d59e4f236460dde7bef946b2d`. Ещё раз сверь Private, №7 и отсутствие параллельной загрузки. Только тогда выбери **Review deployments → roblox-playtest → Approve and deploy**. Это запишет новую активную карту в закрытую игру.
+6. Проверь номер новой опубликованной версии в истории Roblox. На новом сервере сверь Solstice 0.1.3 в меню. Призови жительницу, дождись двух доставок дерева, поставь палатку и перезайди. Откат карты не возвращает сохранения. После проверки отзови временный ключ в Roblox и убери устаревший секрет из окружения.
 
-1. В [GitHub Apps](https://github.com/settings/installations) под новым аккаунтом открой **ChatGPT Codex Connector → Configure → Only select repositories → roblo → Save**. Если приложения нет, [установи его](https://github.com/apps/chatgpt-codex-connector/installations/select_target). Если оно уже выбрано, проверь подключённый аккаунт в ChatGPT → Настройки → Приложения → GitHub.
-2. После переноса файлов открой [Actions](https://github.com/reikotokoeko-cyber/roblo/actions). Дождись зелёного **Winter CI**. В [Branches](https://github.com/reikotokoeko-cyber/roblo/settings/branches) защити ветку **main**. Включи проверку **Winter tests**. Запрети принудительную перезапись и удаление ветки.
-3. В [Environments](https://github.com/reikotokoeko-cyber/roblo/settings/environments) создай **roblox-playtest**. В **Deployment branches and tags** разреши только ветку **main**, без тегов. В **Required reviewers** выбери себя. Для самостоятельного подтверждения оставь **Prevent self-review** выключенным. Отключи обход правил администратором.
-4. После проверки кода в main лично создай [ключ Roblox](https://create.roblox.com/dashboard/credentials?activeTab=ApiKeysTab) от аккаунта владельца. Разреши только **479640632 → universe → publish**. Укажи срок до завтра. В окружении **roblox-playtest → Environment secrets → Add secret** сохрани его как **ROBLOX_PUBLISH_KEY**. Ключ вводится только там. Не отправляй его в чат, в поля запуска или в файлы.
+**Нет подтверждения или произошла ошибка** — сначала проверь историю версий и Summary. Не нажимай Re-run и не пробуй другой способ отправки при неясном исходе. Если в браузере телефона скрыты настройки GitHub, включи «Версия для ПК».
 
-## Выпустить 0.1.2
-
-1. В [истории плейса](https://create.roblox.com/dashboard/creations/experiences/479640632/places/1168568393/version-history) проверь активную **№7**. В Creator Hub проверь закрытый **Playtest** и резервную копию. Если уже опубликована другая версия или игра открыта, остановись.
-2. [Winter Playtest](https://github.com/reikotokoeko-cyber/roblo/actions/workflows/playtest.yml) → **Run workflow** → **main**. Введи **0.1.2** и **7**. Подтверди флажок и запусти один раз.
-3. После зелёных тестов сверь SHA-256 карты в Summary с файлом SHA256SUMS. Ещё раз проверь доступ и №7. Только затем нажми **Review deployments → roblox-playtest → Approve and deploy**.
-4. Сверь новый номер в истории Roblox и зайди в новый сервер. В игре открой **Лагерь → Проверка и фото**. Проверь Winter 0.1.2, назначение, древесину, палатку и повторный вход. Отзови использованный ключ в Roblox и удали секрет из окружения.
-
-**При ошибке или отсутствии номера не жми Re-run и не запускай загрузчик.** Сначала проверь историю. Откат карты не откатывает сохранения. Для следующего выпуска потребуется новый проверенный номер, контрольная сумма и действующий ключ.
-
-[Подробности о защите и проверках в репозитории](https://github.com/reikotokoeko-cyber/roblo/blob/main/ci/README.md) появятся после переноса.
+[Как защищён выпуск](README.md) · [Что проверить в игре](../notes/Testing.md)
